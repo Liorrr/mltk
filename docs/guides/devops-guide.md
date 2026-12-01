@@ -1722,12 +1722,12 @@ mltk doctor -- environment diagnostics
          -> pip install scipy
 [OK  ] mltk.yaml config found
 [OK  ] Report directory exists: ./mltk-reports
-[FAIL] Rust extension not available -- using pure-Python fallback
-         -> pip install mlspec[rust]
+[WARN] Rust extension not available -- using Python fallback (slower)
+         -> Install from source with Rust toolchain: pip install mlspec --no-binary mlspec  (requires cargo)
 [OK  ] pytest plugin: registered
 [OK  ] Config valid: no misconfigurations
 ============================================================
-Summary: 6 OK, 1 warnings, 1 failures
+Summary: 7 OK, 2 warnings, 0 failures
 ```
 
 Each check returns a **fix hint** when it fails. Exit code is `1` if any check fails, `0` otherwise.

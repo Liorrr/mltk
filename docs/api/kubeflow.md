@@ -4,7 +4,7 @@ Validate Kubeflow pipeline runs, step outputs, and artifact integrity from your 
 
 **Module:** `mltk.integrations.kubeflow`
 
-**Install:** `pip install mlspec[kubeflow]`
+**Install:** `pip install mlspec`. The integration talks to the Kubeflow Pipelines REST API with the Python standard library, so no extra package is needed.
 
 ---
 

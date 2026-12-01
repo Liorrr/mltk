@@ -564,14 +564,12 @@ class TestScanPiiGliner:
             scan_pii_gliner("Hello world")
         assert exc.value is sentinel
 
-    def test_gliner_guard_names_the_install_extra(self):
-        """The real import guard names the real PyPI extra."""
+    def test_gliner_guard_names_the_real_install_command(self):
+        """The import guard tells the user to install the gliner package."""
         # SCENARIO: gliner genuinely unimportable.
-        # WHY: the previous version of this test matched on "gliner",
-        #   a substring of the bare "pip install gliner" message it
-        #   invented. That matches the real message too, by accident,
-        #   so it pinned nothing about the extra.
-        # EXPECTED: ImportError naming mlspec[gliner].
+        # WHY: GLiNER is in no mlspec extra, so naming an mlspec[...]
+        #   extra sends the user to an install that does not provide it.
+        # EXPECTED: ImportError naming `pip install gliner`, no extra.
         from mltk.data.pii_ner import _get_gliner_model
 
         _get_gliner_model.cache_clear()
@@ -583,8 +581,26 @@ class TestScanPiiGliner:
             _get_gliner_model.cache_clear()
 
         msg = str(exc.value)
-        assert "mlspec[gliner]" in msg
+        assert "pip install gliner" in msg
+        assert "mlspec[gliner]" not in msg
         assert "mltk[" not in msg
+
+    def test_gliner_is_not_a_declared_extra(self):
+        """Mirror: the extra the old hint named really does not exist."""
+        from pathlib import Path
+
+        import tomllib
+
+        root = Path(__file__).resolve().parents[2] / "pyproject.toml"
+        if not root.exists():
+            pytest.skip("pyproject.toml not available")
+        extras = tomllib.loads(root.read_text(encoding="utf-8"))["project"][
+            "optional-dependencies"
+        ]
+        assert "gliner" not in extras
+        assert not any(
+            "gliner" in dep.lower() for deps in extras.values() for dep in deps
+        )
 
     def test_scan_gliner_returns_pii_match(
         self, mock_gliner

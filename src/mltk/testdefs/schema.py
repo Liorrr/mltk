@@ -56,6 +56,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mltk.core.error_policy import RED_TEAM_ON_ERROR
+
 
 @dataclass
 class TestDef:
@@ -518,11 +520,10 @@ def _parse_red_team_defaults(
     # --- on_error ---
     if "on_error" in raw_defaults:
         on_error = str(raw_defaults["on_error"])
-        valid = {"fail_if_all", "strict", "resist"}
-        if on_error not in valid:
+        if on_error not in RED_TEAM_ON_ERROR:
             raise ValueError(
                 f"Unknown defaults.on_error '{on_error}'. "
-                "Valid values: fail_if_all, strict, resist: "
+                f"Valid values: {', '.join(RED_TEAM_ON_ERROR)}: "
                 f"{file_path}"
             )
         defaults.on_error = on_error

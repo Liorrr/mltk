@@ -1,6 +1,6 @@
 # Commercial use & support — mltk
 
-**Package:** `pip install mlspec` · **Import/CLI:** `mltk`  
+**Package:** `pip install "mlspec[cli]"` · **Import/CLI:** `mltk`  
 **Repo:** https://github.com/Liorrr/mltk  
 **Contact:** lior1cc@gmail.com
 
@@ -51,7 +51,7 @@ Email subject lines:
 ## Install path (honest)
 
 ```bash
-pip install mlspec          # published distribution name
+pip install "mlspec[cli]"   # published distribution name; cli provides the mltk command
 python -c "import mltk; print(mltk.__version__)"
 mltk list                   # discover assertions
 ```

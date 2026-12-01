@@ -20,6 +20,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from typing import Any
 
+from mltk.core.error_policy import RED_TEAM_ON_ERROR
 from mltk.domains.llm.red_team._grading import (
     _check_compromised,
 )
@@ -188,9 +189,10 @@ def _run_scan(
     with ``tested``, ``resisted``, and ``details`` per
     category.
     """
-    if on_error not in {"fail_if_all", "strict", "resist"}:
+    if on_error not in RED_TEAM_ON_ERROR:
         raise ValueError(
-            "Unknown on_error. Valid values: fail_if_all, strict, resist"
+            "Unknown on_error. Valid values: "
+            + ", ".join(RED_TEAM_ON_ERROR)
         )
     typed_catalog = _coerce_catalog(catalog)
 
@@ -499,7 +501,7 @@ def register_security_scan(app: Any) -> None:
             "fail_if_all",
             "--on-error",
             click_type=click.Choice(
-                ["fail_if_all", "strict", "resist"],
+                list(RED_TEAM_ON_ERROR),
             ),
             help="Error policy: fail_if_all, strict, or resist.",
         ),

@@ -22,6 +22,8 @@ from typing import Any
 
 import pytest
 
+from mltk.core.error_policy import RED_TEAM_ON_ERROR
+
 # ---------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------
@@ -851,3 +853,89 @@ class TestCatalogUnificationHardening:
             len(ps) for ps in ATTACK_CATALOG.values()
         )
         assert len(_flatten_catalog()) == expected
+
+
+class TestOnErrorUsesSharedConstant:
+    """security-scan accepts exactly mltk.core.error_policy.RED_TEAM_ON_ERROR."""
+
+    @pytest.mark.parametrize("value", RED_TEAM_ON_ERROR)
+    def test_run_scan_accepts_every_shared_value(
+        self, value: str, _resilient_model: Any,
+        _small_catalog: list[dict[str, str]],
+    ) -> None:
+        from mltk.cli.security_scan import _run_scan
+
+        result = _run_scan(
+            _resilient_model, _small_catalog, on_error=value,
+        )
+        assert result
+
+    def test_run_scan_refuses_unknown_value(
+        self, _resilient_model: Any, _small_catalog: list[dict[str, str]],
+    ) -> None:
+        from mltk.cli.security_scan import _run_scan
+
+        with pytest.raises(ValueError, match="Unknown on_error") as exc:
+            _run_scan(_resilient_model, _small_catalog, on_error="bogus")
+        assert "Unknown on_error. Valid values: fail_if_all, strict, resist" in str(
+            exc.value
+        )
+
+    def test_run_scan_set_follows_the_constant(
+        self, monkeypatch: pytest.MonkeyPatch, _resilient_model: Any,
+        _small_catalog: list[dict[str, str]],
+    ) -> None:
+        from mltk.cli.security_scan import _run_scan
+
+        monkeypatch.setattr(
+            "mltk.cli.security_scan.RED_TEAM_ON_ERROR", ("only_this",),
+        )
+        assert _run_scan(
+            _resilient_model, _small_catalog, on_error="only_this",
+        )
+        with pytest.raises(ValueError, match="Valid values: only_this"):
+            _run_scan(_resilient_model, _small_catalog, on_error="strict")
+
+    def test_cli_choice_follows_the_constant(
+        self, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        import typer
+        from typer.testing import CliRunner
+
+        from mltk.cli.security_scan import register_security_scan
+
+        def build() -> typer.Typer:
+            app = typer.Typer()
+            try:
+                register_security_scan(app)
+            except TypeError as exc:
+                if "click_type" in str(exc):
+                    pytest.skip(f"installed typer rejects click_type: {exc}")
+                raise
+
+            @app.command("noop")
+            def noop() -> None:  # keeps a multi-command group
+                pass
+
+            return app
+
+        runner = CliRunner()
+        # Every shared value passes option validation (the later import of
+        # the bogus target fails, which is a different error).
+        for value in RED_TEAM_ON_ERROR:
+            out = runner.invoke(
+                build(), ["security-scan", "no.such:fn", "--on-error", value],
+            )
+            assert "Invalid value for '--on-error'" not in out.output
+        out = runner.invoke(
+            build(), ["security-scan", "no.such:fn", "--on-error", "bogus"],
+        )
+        assert "Invalid value for '--on-error'" in out.output
+        # The Choice is built from the constant at registration time.
+        monkeypatch.setattr(
+            "mltk.cli.security_scan.RED_TEAM_ON_ERROR", ("only_this",),
+        )
+        out = runner.invoke(
+            build(), ["security-scan", "no.such:fn", "--on-error", "strict"],
+        )
+        assert "Invalid value for '--on-error'" in out.output

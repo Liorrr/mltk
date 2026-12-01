@@ -4,7 +4,7 @@ Log mltk test results to Weights & Biases dashboards. Unifies training metrics a
 
 **Module:** `mltk.integrations.wandb_adapter`
 
-**Install:** `pip install mlspec[wandb]`
+**Install:** `pip install mlspec wandb`. `wandb` is a separate package that mltk imports only when `WandbLogger` is used.
 
 ---
 

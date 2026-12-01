@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from mltk.core.error_policy import RED_TEAM_ON_ERROR
 from mltk.testdefs.schema import (
     RedTeamSuiteYaml,
     TestSuiteYaml,
@@ -387,3 +388,41 @@ defaults:
         atks = load_test_suite(p).defaults.custom_attacks
         assert [a.text for a in atks] == ["one", "two"]
         assert atks[1].description == ""
+
+
+class TestDefaultsOnErrorUsesSharedConstant:
+    """defaults.on_error accepts exactly mltk.core.error_policy.RED_TEAM_ON_ERROR."""
+
+    @staticmethod
+    def _suite(tmp_path: Path, value: str) -> Path:
+        return _write(tmp_path, f"""\
+type: red_team
+model: m:f
+defaults:
+  on_error: {value}
+""")
+
+    @pytest.mark.parametrize("value", RED_TEAM_ON_ERROR)
+    def test_every_shared_value_accepted(self, tmp_path: Path, value: str) -> None:
+        d = load_test_suite(self._suite(tmp_path, value)).defaults
+        assert d.on_error == value
+
+    def test_unknown_value_refused_with_same_message(self, tmp_path: Path) -> None:
+        with pytest.raises(ValueError, match="Unknown defaults.on_error") as exc:
+            load_test_suite(self._suite(tmp_path, "bogus"))
+        msg = str(exc.value)
+        assert "Unknown defaults.on_error 'bogus'" in msg
+        assert "Valid values: fail_if_all, strict, resist:" in msg
+
+    def test_accepted_set_follows_the_constant(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # A hand-rolled copy of the set would ignore this patch.
+        monkeypatch.setattr(
+            "mltk.testdefs.schema.RED_TEAM_ON_ERROR", ("only_this",),
+        )
+        assert load_test_suite(
+            self._suite(tmp_path, "only_this"),
+        ).defaults.on_error == "only_this"
+        with pytest.raises(ValueError, match="Valid values: only_this"):
+            load_test_suite(self._suite(tmp_path, "strict"))
