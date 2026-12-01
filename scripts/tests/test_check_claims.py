@@ -673,6 +673,9 @@ def test_speed_claim_accepts_any_ref_and_relative_links(link, tmp_path):
     "https://github.com/someone/fork/blob/master/benchmarks/results/run.json",
     "https://github.com/Liorrr/mltk/blob/master/benchmarks/README.md",
     "https://example.com/benchmarks/results/run.json",
+    "https://example.com/?x=benchmarks/results/run.json",
+    "https://example.com/#benchmarks/results/run.json",
+    "https://github.com/Liorrr/mltk/blob/master/x?y=/benchmarks/results/run.json",
 ])
 def test_speed_claim_rejects_links_that_are_not_mltk_results(link, tmp_path):
     make_results(tmp_path)
@@ -744,6 +747,16 @@ def test_comparison_table_passes_with_dated_source_caption(tmp_path):
     text = ("| Capability | DeepEval | mltk |\n|---|---|---|\n| JSON Schema | No | Yes |\n\n"
             "Sources: [DeepEval docs](https://example.com/deepeval) (checked 2026-11-30).\n")
     assert scan(text, tmp_path) == []
+
+
+def test_comparison_table_passes_when_every_row_is_sourced(tmp_path):
+    source = "([docs](https://example.com/deepeval)) (checked 2026-11-30)"
+    every = ("| Capability | DeepEval | mltk |\n|---|---|---|\n"
+             f"| JSON Schema | No {source} | Yes |\n| Offline | No {source} | Yes |\n")
+    assert scan(every, tmp_path) == []
+    one = ("| Capability | DeepEval | mltk |\n|---|---|---|\n"
+           f"| JSON Schema | No {source} | Yes |\n| Offline | No | Yes |\n")
+    assert rules_by_line(scan(one, tmp_path)) == {(1, TABLE)}
 
 
 def test_comparison_table_caption_must_follow_the_table(tmp_path):

@@ -166,9 +166,13 @@ _COMPARE_HEADER = re.compile(r"\b(?:competitors?|who\s+leads)\b", re.IGNORECASE)
 _MLTK = re.compile(r"\bmltk\b", re.IGNORECASE)
 
 _RESULTS_LINK = re.compile(
-    r"(?:https://github\.com/Liorrr/mltk/blob/\S+?/|(?<![\w/.:-])(?:\.{1,2}/)*)"
+    # The absolute form: a ref of branch-name characters (no "?", "#" or "="), so a
+    # query string cannot smuggle the path in. The relative form must start a link
+    # target or a word, so "https://other.site/?x=benchmarks/results/a.json" fails.
+    r"(?:https://github\.com/Liorrr/mltk/blob/[\w.-]+(?:/[\w.-]+)*?/"
+    r"|(?:(?<=[\s(<\[\"'`])|^)(?:\.{1,2}/)*)"
     rf"{RESULTS_DIR}/(?P<name>[\w.-]+\.json)(?![\w.-])",
-    re.IGNORECASE,
+    re.IGNORECASE | re.MULTILINE,
 )
 _URL = re.compile(r"https?://[^\s)>\]]+")
 _CHECKED = re.compile(r"\(checked (\d{4}-\d{2}-\d{2})\)")
@@ -405,7 +409,12 @@ def _scan_table(unit: _Unit, caption: str, report, root: Path, today: date) -> N
     )
     if compared or rows_compared:
         number, raw, cells = header or rows[0]
-        if not _backed(TABLE, f"{raw}\n{caption}", root, today):
+        # Sourced by the caption (or header), or by every body row; one cited row
+        # does not back the verdicts in the others.
+        backed = _backed(TABLE, f"{raw}\n{caption}", root, today) or bool(body) and all(
+            _backed(TABLE, row_raw, root, today) for _, row_raw, _ in body
+        )
+        if not backed:
             report(number, TABLE, " | ".join(_clean(cell) for cell in cells))
 
 
