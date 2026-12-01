@@ -61,7 +61,6 @@ HIPAA_RULES: dict[str, dict] = {
         ),
         "assertions": [
             "data.pii",
-            "data.no_pii",
             "data.synthetic.dcr_safe",
             "data.synthetic.novelty",
         ],
@@ -78,7 +77,7 @@ HIPAA_RULES: dict[str, dict] = {
         "assertions": [
             "model.bias",
             "model.calibration",
-            "training.no_target_leakage",
+            "training.target_leakage",
         ],
     },
     "security_rule_technical": {

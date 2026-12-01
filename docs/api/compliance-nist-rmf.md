@@ -14,7 +14,7 @@ The [NIST AI RMF](https://www.nist.gov/artificial-intelligence/risk-management-f
 |----------|------|-------------|-----------------|
 | **Govern** | GV | Policies, accountability, risk tolerance | `data.pii`, `data.schema`, `model.bias` |
 | **Map** | MP | System context, stakeholders, risk identification | `model.metric`, `model.slice`, `data.drift` |
-| **Measure** | MS | Quantitative assessment and metrics | `model.metric`, `model.regression`, `model.calibration`, `model.adversarial`, `inference.*` |
+| **Measure** | MS | Quantitative assessment and metrics | `model.metric`, `model.no_regression`, `model.calibration`, `model.robust`, `inference.*` |
 | **Manage** | MN | Risk treatment and monitoring | `monitor.degradation`, `monitor.sla`, `data.drift` |
 
 ---

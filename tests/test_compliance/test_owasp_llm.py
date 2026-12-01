@@ -25,8 +25,8 @@ from mltk.core.assertion import MltkAssertionError
 # LLM01 (Prompt Injection), LLM02 (Sensitive Info: data.pii + llm.toxicity),
 # LLM04 (Data Poisoning: data.schema/no_nulls/drift/pii),
 # LLM05 (Improper Output: text_length/output_format/toxicity),
-# LLM06 (Excessive Agency: tool_selection/task_completion),
-# LLM07 (System Prompt Leakage: tool_selection/tool_call),
+# LLM06 (Excessive Agency: llm.agentic.tool_selection/task_completion),
+# LLM07 (System Prompt Leakage: llm.agentic.tool_selection/tool_call_correctness),
 # LLM08 (Vector Weaknesses: data.drift/pipeline.checksum),
 # LLM09 (Misinformation: hallucination/faithfulness/coherence),
 # LLM10 (Unbounded Consumption: latency/throughput/sla)
@@ -48,13 +48,13 @@ FULL_SAMPLE_RESULTS: list[dict] = [
     {"name": "monitor.sla.uptime",             "passed": True,  "message": "99.9%"},
     # LLM02 — Sensitive Information Disclosure (was LLM06 in 2023; data.pii also hits LLM04)
     # LLM07 — System Prompt Leakage (was Insecure Plugin Design in 2023)
-    {"name": "llm.tool_selection.whitelist",   "passed": True,  "message": "whitelist ok"},
-    {"name": "llm.tool_call.schema",           "passed": True,  "message": "schema valid"},
-    # LLM06 — Excessive Agency (was LLM08 in 2023; shares llm.tool_selection with LLM07)
-    {"name": "llm.task_completion.scope",      "passed": True,  "message": "in scope"},
+    {"name": "llm.agentic.tool_selection",   "passed": True,  "message": "whitelist ok"},
+    {"name": "llm.agentic.tool_call_correctness", "passed": True, "message": "schema valid"},
+    # LLM06 — Excessive Agency (was LLM08 in 2023; shares llm.agentic.tool_selection with LLM07)
+    {"name": "llm.agentic.task_completion",      "passed": True,  "message": "in scope"},
     # LLM09 — Misinformation (was Overreliance in 2023)
     {"name": "llm.hallucination.rag",          "passed": False, "message": "2/10 unsupported"},
-    {"name": "llm.faithfulness.bertscore",     "passed": True,  "message": "score=0.92"},
+    {"name": "llm.rag.faithfulness",     "passed": True,  "message": "score=0.92"},
     {"name": "llm.coherence.ppl",              "passed": True,  "message": "ppl=12.3"},
 ]
 
@@ -109,7 +109,7 @@ def test_owasp_scan_maps_results():
     assert scan["LLM09"]["covered"] is True
     llm09_names = [t["name"] for t in scan["LLM09"]["tests"]]
     assert "llm.hallucination.rag"      in llm09_names
-    assert "llm.faithfulness.bertscore" in llm09_names
+    assert "llm.rag.faithfulness" in llm09_names
     assert "llm.coherence.ppl"          in llm09_names
 
     # LLM03 — Supply Chain: pipeline.checksum not in FULL_SAMPLE_RESULTS → uncovered

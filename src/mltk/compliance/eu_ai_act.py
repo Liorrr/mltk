@@ -73,7 +73,7 @@ RISK_CLASSIFICATION: dict[str, dict] = {
 # Order matters: more specific prefixes should come first.
 
 ARTICLE_MAPPING: dict[str, dict] = {
-    "data.no_pii": {
+    "data.pii": {
         "article": "Art. 10",
         "title": "Data Governance",
         "description": (
@@ -137,7 +137,7 @@ ARTICLE_MAPPING: dict[str, dict] = {
             "be robust to errors and inconsistencies (Art. 15(1–2))."
         ),
     },
-    "model.regression": {
+    "model.no_regression": {
         "article": "Art. 15",
         "title": "Accuracy & Robustness",
         "description": (
@@ -145,7 +145,7 @@ ARTICLE_MAPPING: dict[str, dict] = {
             "robustness and consistency requirements of Art. 15."
         ),
     },
-    "model.adversarial": {
+    "model.robust": {
         "article": "Art. 15",
         "title": "Accuracy & Robustness",
         "description": (

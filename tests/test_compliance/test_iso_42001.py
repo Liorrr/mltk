@@ -21,10 +21,10 @@ from mltk.core.assertion import MltkAssertionError
 # Sample result fixtures
 # ---------------------------------------------------------------------------
 
-# Covers: A.2 (data.pii, data.schema), A.4 (model.bias, model.adversarial, model.calibration),
-#         A.5 (data.schema, data.no_nulls, data.dtypes, data.drift, data.freshness, data.no_pii),
-#         A.6 (model.metric, model.regression, model.slice, inference.latency, inference.throughput,
-#              monitor.degradation, monitor.sla),
+# Covers: A.2 (data.pii, data.schema), A.4 (model.bias, model.robust, model.calibration),
+#         A.5 (data.schema, data.no_nulls, data.dtypes, data.drift, data.freshness, data.pii),
+#         A.6 (model.metric, model.no_regression, model.slice, inference.latency,
+#              inference.throughput, monitor.degradation, monitor.sla),
 #         A.7 (pipeline.checksum, pipeline.reproducible),
 #         A.9 (monitor.degradation, monitor.sla),
 #         A.10 (model.bias, model.slice)
@@ -35,17 +35,17 @@ FULL_SAMPLE_RESULTS: list[dict] = [
     {"name": "data.schema.columns",              "passed": True,  "message": "schema ok"},
     # A.4 — AI Risk Assessment
     {"name": "model.bias.demographic_parity",    "passed": False, "message": "disparity=0.18"},
-    {"name": "model.adversarial.fgsm",           "passed": True,  "message": "robust"},
+    {"name": "model.robust",           "passed": True,  "message": "robust"},
     {"name": "model.calibration.ece",            "passed": True,  "message": "ECE=0.04"},
     # A.5 — Data Quality (some overlap with A.2)
     {"name": "data.no_nulls.train",              "passed": True,  "message": "0 nulls"},
     {"name": "data.dtypes.numeric",              "passed": True,  "message": "types ok"},
     {"name": "data.drift.psi",                   "passed": True,  "message": "PSI=0.03"},
     {"name": "data.freshness.check",             "passed": True,  "message": "fresh"},
-    {"name": "data.no_pii.emails",               "passed": True,  "message": "no PII"},
+    {"name": "data.pii",               "passed": True,  "message": "no PII"},
     # A.6 — System Performance
     {"name": "model.metric.accuracy",            "passed": True,  "message": "accuracy=0.94"},
-    {"name": "model.regression.baseline",        "passed": True,  "message": "no regression"},
+    {"name": "model.no_regression",        "passed": True,  "message": "no regression"},
     {"name": "model.slice.gender",               "passed": True,  "message": "balanced"},
     {"name": "inference.latency.p99",            "passed": True,  "message": "p99=120ms"},
     {"name": "inference.throughput.rps",          "passed": True,  "message": "rps=320"},
@@ -85,11 +85,11 @@ def test_map_results_to_clauses():
 
     grouped = map_results_to_clauses(FULL_SAMPLE_RESULTS)
 
-    # A.4 — AI Risk Assessment (model.bias, model.adversarial, model.calibration)
+    # A.4 — AI Risk Assessment (model.bias, model.robust, model.calibration)
     assert "A.4" in grouped
     a4_names = [r["name"] for r in grouped["A.4"]]
     assert "model.bias.demographic_parity" in a4_names
-    assert "model.adversarial.fgsm"        in a4_names
+    assert "model.robust"        in a4_names
     assert "model.calibration.ece"         in a4_names
 
     # A.6 — System Performance (model.metric, inference.latency, etc.)

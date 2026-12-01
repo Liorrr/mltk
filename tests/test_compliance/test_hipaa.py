@@ -39,13 +39,13 @@ from mltk.core.assertion import MltkAssertionError
 FULL_COVERAGE_RESULTS: list[dict] = [
     # Privacy Rule
     {"name": "data.pii.email_scan",          "passed": True,  "message": "no emails found"},
-    {"name": "data.no_pii.ssn_check",        "passed": True,  "message": "no SSNs found"},
+    {"name": "data.pii",        "passed": True,  "message": "no SSNs found"},
     {"name": "data.synthetic.dcr_safe.v1",   "passed": True,  "message": "DCR=0.02"},
     {"name": "data.synthetic.novelty.score",  "passed": True,  "message": "novelty=0.95"},
     # Security Rule - Administrative
     {"name": "model.bias.demographic_parity", "passed": False, "message": "disparity=0.15"},
     {"name": "model.calibration.ece",         "passed": True,  "message": "ECE=0.03"},
-    {"name": "training.no_target_leakage.v1", "passed": True,  "message": "no leakage"},
+    {"name": "training.target_leakage", "passed": True,  "message": "no leakage"},
     # Security Rule - Technical
     {"name": "monitor.sla.uptime",            "passed": True,  "message": "99.95%"},
     {"name": "monitor.degradation.weekly",    "passed": True,  "message": "stable"},
@@ -83,7 +83,7 @@ def test_map_results_to_rules_grouping():
     assert "privacy_rule" in grouped
     pr_names = [r["name"] for r in grouped["privacy_rule"]]
     assert "data.pii.email_scan" in pr_names
-    assert "data.no_pii.ssn_check" in pr_names
+    assert "data.pii" in pr_names
     assert "data.synthetic.dcr_safe.v1" in pr_names
     assert "data.synthetic.novelty.score" in pr_names
 
@@ -92,7 +92,7 @@ def test_map_results_to_rules_grouping():
     admin_names = [r["name"] for r in grouped["security_rule_admin"]]
     assert "model.bias.demographic_parity" in admin_names
     assert "model.calibration.ece" in admin_names
-    assert "training.no_target_leakage.v1" in admin_names
+    assert "training.target_leakage" in admin_names
 
     # Security Rule - Technical
     assert "security_rule_technical" in grouped
@@ -221,8 +221,9 @@ def test_privacy_rule_assertions():
     cause a false "all clear" on a PHI audit.
     """
     privacy_prefixes = HIPAA_RULES["privacy_rule"]["assertions"]
-    assert len(privacy_prefixes) == 4, (
-        "Privacy Rule should have exactly 4 assertion prefixes"
+    # data.no_pii was dropped: no assertion emits it, and data.pii is listed.
+    assert len(privacy_prefixes) == 3, (
+        "Privacy Rule should have exactly 3 assertion prefixes"
     )
 
     # Generate a result for each prefix and verify mapping

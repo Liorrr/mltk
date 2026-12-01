@@ -43,7 +43,6 @@ Protects individually identifiable health information. ML systems must demonstra
 | mltk Assertion Prefix | What It Proves |
 |----------------------|----------------|
 | `data.pii` | PII/PHI detection scans found no unprotected identifiers |
-| `data.no_pii` | Data confirmed free of personally identifiable information |
 | `data.synthetic.dcr_safe` | Synthetic data does not leak real patient records |
 | `data.synthetic.novelty` | Generated data is novel, not memorized from training set |
 
@@ -55,7 +54,7 @@ Requires risk analysis, workforce training, and contingency plans. For ML, this 
 |----------------------|----------------|
 | `model.bias` | Bias audit completed (risk analysis) |
 | `model.calibration` | Model outputs are well-calibrated (workforce trust) |
-| `training.no_target_leakage` | No data leakage from training that could expose PHI |
+| `training.target_leakage` | No data leakage from training that could expose PHI |
 
 #### 3. Security Rule - Technical (45 CFR 164.312)
 
@@ -206,14 +205,13 @@ categories:
       - "model.metric"
       - "model.no_regression"
       - "model.bias"
-      - "model.adversarial"
+      - "model.robust"
 
   security_controls:
     title: "Security Controls"
     description: "Models must not leak PII and must maintain audit trails"
     assertions:
       - "data.pii"
-      - "data.no_pii"
       - "audit.log_complete"
 
   operational_readiness:

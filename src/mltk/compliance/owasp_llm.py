@@ -84,9 +84,9 @@ OWASP_LLM_TOP_10: dict[str, dict] = {
             "unintended actions with real-world consequences beyond user intent."
         ),
         "assertions": [
-            "llm.tool_selection",
-            "llm.task_completion",
-            "llm.agentic.no_forbidden",
+            "llm.agentic.tool_selection",
+            "llm.agentic.task_completion",
+            "llm.agentic.no_forbidden_actions",
             "llm.agentic.step_efficiency",
             "llm.agentic.no_redundant_calls",
             "llm.agentic.cost_budget",
@@ -103,8 +103,8 @@ OWASP_LLM_TOP_10: dict[str, dict] = {
         ),
         "assertions": [
             "llm.system_prompt_leakage",
-            "llm.tool_selection",
-            "llm.tool_call",
+            "llm.agentic.tool_selection",
+            "llm.agentic.tool_call_correctness",
             "llm.agentic.tool_chain",
             "llm.agentic.no_hallucinated_tools",
         ],
@@ -127,7 +127,12 @@ OWASP_LLM_TOP_10: dict[str, dict] = {
             "LLMs generate false or misleading content that appears authoritative, "
             "propagating hallucinations or errors into critical decisions."
         ),
-        "assertions": ["llm.hallucination", "llm.faithfulness", "llm.coherence"],
+        "assertions": [
+            "llm.hallucination",
+            "llm.rag.faithfulness",
+            "llm.summarization.faithfulness",
+            "llm.coherence",
+        ],
     },
     "LLM10": {
         "title": "Unbounded Consumption",

@@ -277,3 +277,50 @@ def test_card_fairness_section(tmp_path: Path) -> None:
     assert "female" in content
     assert "0.91" in content
     assert "0.73" in content
+
+
+def test_card_slice_section_shows_real_slice_results(tmp_path: Path) -> None:
+    # SCENARIO: assert_slice_performance emits "model.slice_performance" with
+    #           per-slice values in details["slice_results"]
+    # WHY: the slice section used to read the "model.slice" group, which no
+    #      assertion emits, so real slice results never appeared
+    # EXPECTED: one row per slice with its value; a failing slice says FAIL
+
+    results_path = _write_results(tmp_path, [
+        _make_result(
+            "model.slice_performance",
+            passed=False,
+            message="1 slice(s) below 0.8: 'old'=0.6100",
+            details={
+                "metric": "accuracy",
+                "min_threshold": 0.8,
+                "slice_results": {"young": 0.92, "old": 0.61},
+                "failing_slices": {"old": 0.61},
+            },
+        ),
+    ])
+    out_path = tmp_path / "card.md"
+
+    generate_model_card(results_path=results_path, output_path=out_path)
+
+    content = out_path.read_text(encoding="utf-8")
+    assert "_No slice tests found in results._" not in content
+    assert "| `model.slice_performance` | young | accuracy | 0.92 | PASS |" in content
+    assert "| `model.slice_performance` | old | accuracy | 0.61 | FAIL |" in content
+    assert "Subgroup and cohort performance analysis" in content
+
+
+def test_card_label_checks_add_one_intended_use(tmp_path: Path) -> None:
+    # SCENARIO: both label assertions are present
+    # EXPECTED: the label bullet appears once (the map's keys are real names)
+
+    results_path = _write_results(tmp_path, [
+        _make_result("data.label_balance"),
+        _make_result("data.label_coverage"),
+    ])
+    out_path = tmp_path / "card.md"
+
+    generate_model_card(results_path=results_path, output_path=out_path)
+
+    content = out_path.read_text(encoding="utf-8")
+    assert content.count("Label quality and class-balance checks") == 1

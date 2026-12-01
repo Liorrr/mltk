@@ -13,9 +13,9 @@ Map mltk test results to ISO/IEC 42001:2023 AI Management System Annex A control
 | Control | Title | mltk Assertions |
 |---------|-------|-----------------|
 | **A.2** | AI Policies | `data.pii`, `data.schema` |
-| **A.4** | AI Risk Assessment | `model.bias`, `model.adversarial`, `model.calibration` |
-| **A.5** | Data Quality | `data.schema`, `data.no_nulls`, `data.dtypes`, `data.drift`, `data.freshness`, `data.no_pii` |
-| **A.6** | System Performance | `model.metric`, `model.regression`, `model.slice`, `inference.*`, `monitor.*` |
+| **A.4** | AI Risk Assessment | `model.bias`, `model.robust`, `model.calibration` |
+| **A.5** | Data Quality | `data.schema`, `data.no_nulls`, `data.dtypes`, `data.drift`, `data.freshness`, `data.pii` |
+| **A.6** | System Performance | `model.metric`, `model.no_regression`, `model.slice`, `inference.*`, `monitor.*` |
 | **A.7** | Third Party | `pipeline.checksum`, `pipeline.reproducible` |
 | **A.8** | Documentation | *(gap — no direct assertion mapping)* |
 | **A.9** | Incident Response | `monitor.degradation`, `monitor.sla` |

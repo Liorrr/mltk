@@ -30,7 +30,7 @@ ANNEX_A_CONTROLS: dict[str, dict] = {
             "systems, including bias, adversarial threats, and calibration "
             "uncertainty (ISO 42001 A.4)."
         ),
-        "assertions": ["model.bias", "model.adversarial", "model.calibration"],
+        "assertions": ["model.bias", "model.robust", "model.calibration"],
     },
     "A.5": {
         "title": "Data Quality",
@@ -46,7 +46,7 @@ ANNEX_A_CONTROLS: dict[str, dict] = {
             "data.dtypes",
             "data.drift",
             "data.freshness",
-            "data.no_pii",
+            "data.pii",
         ],
     },
     "A.6": {
@@ -58,7 +58,7 @@ ANNEX_A_CONTROLS: dict[str, dict] = {
         ),
         "assertions": [
             "model.metric",
-            "model.regression",
+            "model.no_regression",
             "model.slice",
             "inference.latency",
             "inference.throughput",

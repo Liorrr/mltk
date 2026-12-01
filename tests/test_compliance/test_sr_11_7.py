@@ -26,9 +26,9 @@ from mltk.core.assertion import MltkAssertionError
 # ---------------------------------------------------------------
 
 # Covers all 3 sections:
-#   development (model.metric, model.regression, model.bias,
+#   development (model.metric, model.no_regression, model.bias,
 #                data.schema, data.drift,
-#                training.no_target_leakage)
+#                training.target_leakage)
 #   validation  (model.metric, model.slice, model.calibration,
 #                model.counterfactual, data.synthetic)
 #   governance  (monitor.degradation, monitor.sla, data.drift,
@@ -41,7 +41,7 @@ FULL_COVERAGE_RESULTS: list[dict] = [
         "message": "accuracy=0.94",
     },
     {
-        "name": "model.regression.v2_vs_v1",
+        "name": "model.no_regression",
         "passed": True,
         "message": "no regression",
     },
@@ -61,7 +61,7 @@ FULL_COVERAGE_RESULTS: list[dict] = [
         "message": "PSI=0.04",
     },
     {
-        "name": "training.no_target_leakage.check",
+        "name": "training.target_leakage",
         "passed": True,
         "message": "no leakage",
     },
@@ -152,10 +152,10 @@ def test_map_results_to_sections_grouping():
     # development
     assert "development" in grouped
     dev_names = [r["name"] for r in grouped["development"]]
-    assert "model.regression.v2_vs_v1" in dev_names
+    assert "model.no_regression" in dev_names
     assert "model.bias.demographic_parity" in dev_names
     assert "data.schema.columns" in dev_names
-    assert "training.no_target_leakage.check" in dev_names
+    assert "training.target_leakage" in dev_names
 
     # validation
     assert "validation" in grouped

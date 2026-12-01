@@ -114,9 +114,9 @@ NIST_RMF_FUNCTIONS: dict[str, dict] = {
         },
         "assertions": [
             "model.metric",
-            "model.regression",
+            "model.no_regression",
             "model.calibration",
-            "model.adversarial",
+            "model.robust",
             "model.interval_coverage",
             "model.prediction_set_size",
             "inference.latency",

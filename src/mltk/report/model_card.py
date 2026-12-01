@@ -20,24 +20,25 @@ def _group_by_prefix(results: list[dict[str, Any]]) -> dict[str, list[dict[str, 
     return groups
 
 
+# Result-name groups (the first two dot segments) -> intended-use bullet.
+# A bullet appears once if any of its groups has results.
+INTENDED_USE_MAP: dict[tuple[str, ...], str] = {
+    ("model.metric",): "Classification / regression performance evaluation",
+    ("model.bias",): "Fairness and bias assessment across protected groups",
+    ("model.slice_performance",): "Subgroup and cohort performance analysis",
+    ("model.calibration",): "Probability calibration for reliable confidence scores",
+    ("model.robust",): "Robustness and adversarial resilience testing",
+    ("model.no_regression",): "No-regression gating against baseline performance",
+    ("data.schema",): "Data quality and schema validation",
+    ("data.drift",): "Distribution drift monitoring between datasets",
+    ("data.pii",): "PII detection and data-privacy compliance",
+    ("data.label_balance", "data.label_coverage"): "Label quality and class-balance checks",
+}
+
+
 def _infer_intended_uses(groups: dict[str, list[dict[str, Any]]]) -> list[str]:
     """Derive intended-use bullet points from which test categories are present."""
-    use_map = {
-        "model.metric": "Classification / regression performance evaluation",
-        "model.bias": "Fairness and bias assessment across protected groups",
-        "model.slice": "Subgroup and cohort performance analysis",
-        "model.calibration": "Probability calibration for reliable confidence scores",
-        "model.robust": "Robustness and adversarial resilience testing",
-        "model.regression": "No-regression gating against baseline performance",
-        "data.schema": "Data quality and schema validation",
-        "data.drift": "Distribution drift monitoring between datasets",
-        "data.pii": "PII detection and data-privacy compliance",
-        "data.labels": "Label quality and class-balance checks",
-    }
-    uses = []
-    for key, desc in use_map.items():
-        if key in groups:
-            uses.append(desc)
+    uses = [desc for keys, desc in INTENDED_USE_MAP.items() if any(k in groups for k in keys)]
     return uses if uses else ["General-purpose ML model evaluation"]
 
 
@@ -88,6 +89,17 @@ def _format_slice_section(slice_results: list[dict[str, Any]]) -> str:
     rows: list[str] = []
     for r in slice_results:
         details = r.get("details") or {}
+        per_slice = details.get("slice_results")
+        if isinstance(per_slice, dict) and per_slice:
+            # assert_slice_performance: one row per slice.
+            failing = details.get("failing_slices") or {}
+            metric = details.get("metric", "—")
+            for slc, value in per_slice.items():
+                status = "FAIL" if slc in failing else "PASS"
+                rows.append(
+                    f"| `{r.get('name', '?')}` | {slc} | {metric} | {value} | {status} |"
+                )
+            continue
         slc = details.get("slice", details.get("group", "—"))
         metric = details.get("metric", "—")
         value = details.get("actual_value", details.get("value", "—"))
@@ -239,7 +251,7 @@ def generate_model_card(
 
     # ── 5. Subgroup Performance ───────────────────────────────────────────────
     sections.append("## 5. Subgroup Performance\n")
-    slice_results = groups.get("model.slice", [])
+    slice_results = groups.get("model.slice_performance", [])
     sections.append(_format_slice_section(slice_results))
 
     # ── 6. Calibration ────────────────────────────────────────────────────────

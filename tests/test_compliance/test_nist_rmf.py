@@ -25,7 +25,7 @@ from mltk.core.assertion import MltkAssertionError
 # ---------------------------------------------------------------------------
 
 # Covers all 4 functions: GV (data.pii, model.bias), MP (model.metric, data.drift),
-# MS (model.metric, model.regression, inference.latency), MN (monitor.degradation, data.drift)
+# MS (model.metric, model.no_regression, inference.latency), MN (monitor.degradation, data.drift)
 FULL_COVERAGE_RESULTS: list[dict] = [
     # GV -- GOVERN
     {"name": "data.pii.scan",                   "passed": True,  "message": "no PII"},
@@ -36,9 +36,9 @@ FULL_COVERAGE_RESULTS: list[dict] = [
     {"name": "model.slice.gender",              "passed": True,  "message": "slice ok"},
     {"name": "data.drift.psi",                  "passed": True,  "message": "PSI=0.04"},
     # MS -- MEASURE
-    {"name": "model.regression.v2_vs_v1",       "passed": True,  "message": "no regression"},
+    {"name": "model.no_regression",       "passed": True,  "message": "no regression"},
     {"name": "model.calibration.ece",           "passed": True,  "message": "ECE=0.04"},
-    {"name": "model.adversarial.fgsm",          "passed": True,  "message": "robust"},
+    {"name": "model.robust",          "passed": True,  "message": "robust"},
     {"name": "inference.latency.p99",           "passed": True,  "message": "p99=120ms"},
     {"name": "inference.throughput.rps",         "passed": True,  "message": "rps=320"},
     # MN -- MANAGE
@@ -94,9 +94,9 @@ def test_map_results_to_measures_grouping():
     # MS -- MEASURE
     assert "MS" in grouped
     ms_names = [r["name"] for r in grouped["MS"]]
-    assert "model.regression.v2_vs_v1" in ms_names
+    assert "model.no_regression" in ms_names
     assert "model.calibration.ece" in ms_names
-    assert "model.adversarial.fgsm" in ms_names
+    assert "model.robust" in ms_names
     assert "inference.latency.p99" in ms_names
     assert "inference.throughput.rps" in ms_names
     # model.metric maps to both MP and MS
