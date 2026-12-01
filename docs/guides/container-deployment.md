@@ -79,6 +79,10 @@ override `TRIVY_BIN`:
 docker run --rm -e TRIVY_BIN=/opt/trivy/bin/trivy liorrr/mltk:full ...
 ```
 
+If `TRIVY_BIN` points at a path that does not exist or is not a file, mltk
+fails with an error naming the variable and the path; it does not fall back
+to `PATH`.
+
 ## 4. docker-compose
 
 A minimal compose file for running the mltk MCP/HTTP server alongside a
@@ -119,7 +123,7 @@ docker compose up --build
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `MLTK_CONTAINER_E2E` | unset | Set to `1` to enable end-to-end container-scan flows that shell out to Trivy. Off by default so unit-test runs stay hermetic. |
-| `TRIVY_BIN` | `/usr/local/bin/trivy` (in `:full`) | Absolute path to the Trivy binary mltk should invoke. Override when bundling a different Trivy version or when running the `:latest` image with a host-mounted Trivy. |
+| `TRIVY_BIN` | `/usr/local/bin/trivy` (in `:full`) | Absolute path to the Trivy binary mltk should invoke. Override when bundling a different Trivy version or when running the `:latest` image with a host-mounted Trivy. Checked before `PATH`; an empty value counts as unset; a path that does not exist or is not a file is an error (no fallback). |
 | `PYTHONDONTWRITEBYTECODE` | `1` | Set in the image; keeps `.pyc` files out of read-only layers. |
 | `PYTHONUNBUFFERED` | `1` | Set in the image; flushes stdout/stderr so container logs appear immediately. |
 

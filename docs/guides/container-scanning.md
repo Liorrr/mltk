@@ -16,7 +16,9 @@ pip install "mlspec[container,cli]"   # cli provides the mltk command
     The `mlspec[container]` extra pulls in the `trivy-py` wrapper, which
     bundles the Trivy binary. If a system-wide `trivy` is already on
     `PATH`, mltk uses it instead. Override explicitly by setting
-    `TRIVY_BIN=/path/to/trivy`.
+    `TRIVY_BIN=/path/to/trivy`; it is checked first. If `TRIVY_BIN` is set
+    but the path does not exist or is not a file, mltk stops with an error
+    naming the variable and the path instead of falling back to `PATH`.
 
 ## Quick Start
 
@@ -171,7 +173,7 @@ Metrics exposed:
 | Variable | Description |
 |----------|-------------|
 | `MLTK_CONTAINER_E2E` | Set to `1` to enable live container-scan tests (requires a local Docker daemon and network access). |
-| `TRIVY_BIN` | Absolute path to a Trivy binary. Overrides auto-detection on `PATH` and the bundled `trivy-py` copy. |
+| `TRIVY_BIN` | Absolute path to a Trivy binary. Checked first: overrides auto-detection on `PATH` and the bundled `trivy-py` copy. An empty value counts as unset. If the path does not exist or is not a file, mltk raises `ImportError: TRIVY_BIN is set to '<path>', but that path does not exist or is not a file` and does not fall back to `PATH`. |
 
 ## Troubleshooting
 

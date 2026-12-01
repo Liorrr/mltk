@@ -210,6 +210,80 @@ def test_find_trivy_binary_on_path(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _binary.find_trivy_binary() == "/opt/bin/trivy"
 
 
+def _fake_binary(tmp_path: Path) -> Path:
+    path = tmp_path / "my-trivy"
+    path.write_text("#!/bin/sh\n")
+    return path
+
+
+def test_trivy_bin_env_wins_over_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A valid TRIVY_BIN is returned without consulting PATH."""
+    fake = _fake_binary(tmp_path)
+    monkeypatch.setenv("TRIVY_BIN", str(fake))
+    monkeypatch.setattr(
+        _binary.shutil, "which", lambda name: "/opt/bin/trivy"
+    )
+    assert _binary.find_trivy_binary() == str(fake)
+
+
+def test_trivy_bin_env_missing_path_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """TRIVY_BIN pointing nowhere raises, even when trivy is on PATH."""
+    missing = tmp_path / "nope" / "trivy"
+    monkeypatch.setenv("TRIVY_BIN", str(missing))
+    monkeypatch.setattr(
+        _binary.shutil, "which", lambda name: "/opt/bin/trivy"
+    )
+    with pytest.raises(ImportError, match="TRIVY_BIN") as excinfo:
+        _binary.find_trivy_binary()
+    assert str(missing) in str(excinfo.value)
+
+
+def test_trivy_bin_env_directory_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """TRIVY_BIN pointing at a directory is not a file and is refused."""
+    monkeypatch.setenv("TRIVY_BIN", str(tmp_path))
+    monkeypatch.setattr(
+        _binary.shutil, "which", lambda name: "/opt/bin/trivy"
+    )
+    with pytest.raises(ImportError, match="TRIVY_BIN"):
+        _binary.find_trivy_binary()
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_trivy_bin_env_empty_is_unset(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    """Empty (or blank) TRIVY_BIN falls through to normal detection."""
+    monkeypatch.setenv("TRIVY_BIN", value)
+    monkeypatch.setattr(
+        _binary.shutil, "which", lambda name: "/opt/bin/trivy"
+    )
+    assert _binary.find_trivy_binary() == "/opt/bin/trivy"
+
+
+def test_trivy_bin_env_unset_detection_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without TRIVY_BIN, PATH detection and the not-found error are as before."""
+    monkeypatch.delenv("TRIVY_BIN", raising=False)
+    monkeypatch.setattr(
+        _binary.shutil, "which", lambda name: "/opt/bin/trivy"
+    )
+    assert _binary.find_trivy_binary() == "/opt/bin/trivy"
+
+    import sys as _sys  # noqa: PLC0415
+
+    monkeypatch.setattr(_binary.shutil, "which", lambda name: None)
+    monkeypatch.setitem(_sys.modules, "trivy", None)
+    with pytest.raises(ImportError, match="Trivy binary not found"):
+        _binary.find_trivy_binary()
+
+
 def test_scan_fs_argv(monkeypatch: pytest.MonkeyPatch) -> None:
     """``scan_fs`` issues a ``trivy fs`` invocation with the given path."""
     monkeypatch.setattr(
