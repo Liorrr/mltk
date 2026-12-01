@@ -83,22 +83,22 @@ Test Model Context Protocol tool use correctness — tool selection, argument sc
 *Research brief: `docs/research/` — MCP evaluation (24 sources)*
 
 #### Smart Dataset Importer / Test-Suite Mapper
-*Status: In Progress — S97 + S98 (sprints 1–2 of 3) done: loading, column auto-mapping, task-type classification, suite generation, pytest emission, and the `mltk import` CLI (see [Smart Dataset Importer docs](api/dataset-importer.md))*
+*Status: Shipped in 0.13.0 (S97–S99) — loading, column auto-mapping, task-type classification, suite generation, pytest emission, the `mltk import` CLI, the `mltk_import` MCP tool, golden-set binding and the dataset registry (see [Smart Dataset Importer docs](api/dataset-importer.md)); residual: source adapters beyond HuggingFace and local files*
 
 One-click onboarding: point mltk at a dataset (HuggingFace Hub or local CSV/Parquet/JSON) plus an optional golden set, and get a runnable mltk evaluation suite — no manual glue code.
 
-**The workflow:** `DatasetImporter` loads and normalizes the source to a common schema (**done, S97**). A column auto-mapper infers field roles (input/prompt, golden/expected, context, label) from name heuristics and dtypes, with a preview the user can override (**done, S97**). A task-type classifier (classification, QA/RAG, summarization, generation, retrieval) generates the matching assertions as both a live suite and a committable pytest file, behind a one-command `mltk import <source>` CLI (**done, S98**, second sprint of the epic). The remaining sprint wires an MCP tool, golden-set binding with an LLM-judge fallback, and the versioned dataset registry (**S99**, third sprint of the epic).
+**The workflow:** `DatasetImporter` loads and normalizes the source to a common schema (**done, S97**). A column auto-mapper infers field roles (input/prompt, golden/expected, context, label) from name heuristics and dtypes, with a preview the user can override (**done, S97**). A task-type classifier (classification, QA/RAG, summarization, generation, retrieval) generates the matching assertions as both a live suite and a committable pytest file, behind a one-command `mltk import <source>` CLI (**done, S98**, second sprint of the epic). The third sprint added an MCP tool, golden-set binding with an LLM-judge fallback, and the versioned dataset registry (**done, S99**).
 
 **Goal:** turn any public dataset into a runnable eval in one command (`mltk import <source>`) or one MCP call, instead of hand-writing test cases.
 
-**Approach:** HuggingFace `datasets` adapter first (**done**); pluggable adapters for Kaggle/OpenML/local/object-storage later. Golden-set binding maps references to expected outputs; falls back to LLM-judge scorers when no exact golden exists (**S99**).
+**Approach:** HuggingFace `datasets` adapter first (**done**); pluggable adapters for Kaggle/OpenML/local/object-storage later. Golden-set binding maps references to expected outputs; falls back to LLM-judge scorers when no exact golden exists (**done, S99**).
 
 **Not in scope for this epic:** a URL-fetch adapter (raises `NotImplementedError` for now — download locally first), a SQL/database source, and HuggingFace's `streaming=True` mode (large-dataset streaming is deferred past S99; `DatasetImporter` always fully materializes the source).
 
 **Effort:** 2-3 sprints | **Dependencies:** `datasets`, `pyarrow` (optional `mlspec[importer]` extra) | **Priority:** High — lowers time-to-first-eval to near zero
 
 #### Agent Trace Capture (Clearance-Tiered)
-*Status: Proposed — new `mltk.trace` package owning a single capture record; the existing trace schemas become adapter targets*
+*Status: Shipped in 0.14.0 — `mltk.trace` owns one capture record (`CaptureRecord`) with T0 and T1 capture and adapters to the three existing schemas; residual: nothing captures T2 data yet*
 
 mltk can **grade** an agent trace but cannot **record** one. Every trace-consuming assertion takes a structure the caller assembled by hand, so each real workflow begins with glue code that reconstructs what the model did from raw provider responses.
 
@@ -128,7 +128,9 @@ Nothing converts between them; `assert_trace_quality` does not import `AgentTrac
 
 **Integration, unchanged:** adapters project the capture record into `AgentTrace` / `McpTrace`, `SpanTrace`, and the `trace_quality` dict, so all 16 existing trace assertions become reachable rather than only one family's worth. Export still goes through the shipped Phoenix / Langfuse / OTel adapters in `mltk.integrations` — no new backend. Token and cost fields reuse `mltk.cost`.
 
-**Open questions for sprint planning:** provider coverage order; whether capture is a decorator, a context manager, or a client proxy; how T2 hooks degrade when the serving runtime does not expose them; and whether the three existing schemas are eventually deprecated in favor of the capture record or kept indefinitely as projections.
+**What shipped (0.14.0):** `CaptureRecord` carries a typed `ClearanceTier`, and unobserved fields stay `None`. `CaptureSession` and the `@capture(tier=...)` decorator record T0 data; `InstrumentedClient` adds T1 nested, fan-out, retry and cache-hit records. `to_agent_trace`, `to_span_trace` and `to_quality_dict` project a record onto the three schemas above. The record has T2 fields (`logprobs`, `top_k`, `sampling_params`), but no capture path fills them yet.
+
+**Open questions that remain:** provider coverage order; whether capture is a decorator, a context manager, or a client proxy; how T2 hooks degrade when the serving runtime does not expose them; and whether the three existing schemas are eventually deprecated in favor of the capture record or kept indefinitely as projections.
 
 **Effort:** 3-4 sprints (larger than a single-schema extension — the adapter layer and the fragmentation it resolves are the added cost) | **Dependencies:** none for T0/T1 (provider SDKs optional); T2 depends on the serving runtime | **Priority:** High — turns a fixture-only assertion surface into a live one, and is the last natural moment to impose one trace record before a fourth consumer family ships
 
@@ -170,7 +172,7 @@ Test image generation quality, image-text alignment, visual reasoning, image edi
 *Research brief: `docs/research/` — observability build vs integrate (15 sources including Phoenix, Langfuse, OTel GenAI semconv)*
 
 #### Compliance Drift Auto-Sync
-*Status: Proposed — extends the shipped `mltk.compliance` frameworks*
+*Status: Shipped in 0.14.0 — `assert_no_compliance_drift` against a committed baseline, for the NIST AI RMF, ISO 42001, OWASP LLM and EU AI Act mappers*
 
 `mltk.compliance` ships EU AI Act, NIST AI RMF, ISO 42001, OWASP LLM, HIPAA, SR 11-7, FDA, and custom frameworks with `find_gaps`, `assert_*_coverage`, and `generate_compliance_report`. All of it is **point-in-time**: it answers "are we covered right now" and nothing watches that answer change.
 
@@ -183,23 +185,25 @@ Test image generation quality, image-text alignment, visual reasoning, image edi
 
 **Design constraints:** the baseline is a committed, reviewable artifact (a snapshot test, diffable in a PR); drift reporting keeps "control lost coverage" and "framework definition changed" as separate categories and never merges them; and external-drift detection requires a human-confirmed framework version bump — mltk must not silently re-map controls against regulatory text it fetched on its own. An audit artifact that updates itself without review is worse than a stale one.
 
-**Open questions for sprint planning:** baseline storage format and location, whether external drift ships at all in the first cut (it needs a maintained source of framework versions), and whether this reuses the `DatasetRegistry` versioning pattern.
+**What shipped (0.14.0):** `snapshot_coverage` maps each control to its covering assertions, and `write_coverage_baseline` / `load_coverage_baseline` store that map as JSON. `assert_no_compliance_drift` reports internal drift (a covered control lost all coverage or disappeared) and external drift (the framework version changed) as separate lists. A version change is accepted only through an explicit `confirmed_framework_version`. The HIPAA, SR 11-7, FDA and custom frameworks are not covered yet.
+
+**Original open questions:** baseline storage format and location, whether external drift ships at all in the first cut (it needs a maintained source of framework versions), and whether this reuses the `DatasetRegistry` versioning pattern.
 
 **Effort:** 1-2 sprints for internal drift; external drift is a separate track | **Dependencies:** none for internal drift | **Priority:** Medium-High — compliance claims decay silently, the worst failure mode for an audit artifact
 
 #### Metric Coverage Expansion (External-Library Backed)
-*Status: Proposed — 6 named metrics, each an external dependency plus wiring*
+*Status: Partly shipped — chrF (`assert_chrf`) and language identification (`assert_language`) shipped in 0.14.0; DER, COMET, TEDS / GriTS and CIDEr / SPICE / METEOR are still proposed*
 
-Six metrics mltk does not implement today. Each is an optional-extra dependency wrapped in an assertion following the shipped pattern: import guard with an install hint, deterministic base case, `TestResult` with populated `.details`.
+Six metrics mltk did not implement when this item was written; two have since shipped. Each is an optional-extra dependency wrapped in an assertion following the shipped pattern: import guard with an install hint, deterministic base case, `TestResult` with populated `.details`.
 
 | Metric | Measures | Home | Library | Notes |
 |--------|----------|------|---------|-------|
 | **DER** | Diarization error rate — speaker attribution | `mltk.domains.speech`, joins `assert_wer` | `pyannote.metrics` | Cleanest fit of the six; mature reference implementation |
 | **COMET** | Neural MT quality; correlates with human judgment far better than BLEU | `mltk.domains.nlp` | `unbabel-comet` | Heavy — pulls torch plus a model download; must be strictly optional and offline-testable |
-| **chrF** | Character n-gram F-score; robust for morphologically rich languages | `mltk.domains.nlp`, joins `assert_bleu` / `assert_rouge` | `sacrebleu` | Lowest effort; `sacrebleu` also provides a canonical BLEU to cross-check `assert_bleu` against |
+| **chrF** | Character n-gram F-score; robust for morphologically rich languages | `mltk.domains.nlp`, joins `assert_bleu` / `assert_rouge` | `sacrebleu` | Lowest effort; `sacrebleu` also provides a canonical BLEU to cross-check `assert_bleu` against. **Shipped in 0.14.0** as `assert_chrf` |
 | **TEDS / GriTS** | Table structure recognition accuracy | New surface — document/table extraction | **No canonical PyPI package** | TEDS reference implementation lives in IBM's PubTabNet repo, GriTS in Microsoft's table-transformer repo. Pip options (`zss`, `easyted`) are generic tree-edit-distance libraries, not the table metric. Needs a vendored implementation over `zss` — highest effort, scope before scheduling |
 | **CIDEr / SPICE / METEOR** | Caption and generation quality | `mltk.domains.multimodal` + `mltk.domains.nlp` | `pycocoevalcap` | Bundles all three, but **SPICE requires a Java runtime** — likely ship CIDEr + METEOR and gate SPICE behind an explicit availability check |
-| **langdetect** | Output language identification | `mltk.domains.nlp` | `langdetect` (alternatives: `py3langid`, fastText LID) | Enables `assert_output_language` — a real gap for multilingual deployments |
+| **langdetect** | Output language identification | `mltk.domains.nlp` | `langdetect` (alternatives: `py3langid`, fastText LID) | A real gap for multilingual deployments. **Shipped in 0.14.0** as `assert_language` (`mlspec[langdetect]` extra) |
 
 **Sequencing note:** this is not one sprint. chrF and langdetect are near-trivial wiring; DER is contained; CIDEr/METEOR is moderate with a Java caveat; COMET and TEDS/GriTS each deserve their own scoping pass. Ship in that order rather than as a single batch.
 
@@ -223,7 +227,7 @@ Compliance frameworks want evidence that a control was exercised. Test results a
 
 Combining Agent Trace Capture (Tier 1) with Compliance Drift Auto-Sync (above) produces auditable evidence as a byproduct of ordinary eval runs, rather than as a separate reporting exercise. The clearance tier is what makes it defensible: an auditor can distinguish "we verified this against model internals" from "we inferred it from black-box responses," and the honesty rule guarantees the distinction is recorded rather than assumed.
 
-**Dependency note:** neither parent item delivers this alone, and it should not be scheduled before both have shipped. Listed here so the composition is not rediscovered later as a surprise.
+**Dependency note:** neither parent item delivers this alone. Both parents shipped in 0.14.0, but nothing joins a capture record to a compliance control yet. Listed here so the composition is not rediscovered later as a surprise.
 
 **Effort:** 1 sprint on top of both parents | **Dependencies:** Agent Trace Capture + Compliance Drift Auto-Sync | **Priority:** Medium — highest-value combination of the two, but strictly downstream of them
 
@@ -292,4 +296,4 @@ Want to influence priorities? Open an issue on GitHub or reach out directly.
 
 ---
 
-*Last updated: 2026-08-08 — added three proposed items (Agent Trace Capture, Compliance Drift Auto-Sync, Metric Coverage Expansion); previous pass 2026-07-22, TRAILS/body honesty reconciliation after the claim audit (S75/S76/S77/S96 shipped surfaces reconciled with code). Original research briefs remain under `docs/research/`*
+*Last updated: 2026-12-01 — statuses checked against the code: Smart Dataset Importer, Agent Trace Capture and Compliance Drift Auto-Sync marked shipped, Metric Coverage Expansion marked partly shipped. 2026-08-08 — added three proposed items (Agent Trace Capture, Compliance Drift Auto-Sync, Metric Coverage Expansion); previous pass 2026-07-22, TRAILS/body honesty reconciliation after the claim audit (S75/S76/S77/S96 shipped surfaces reconciled with code). Original research briefs remain under `docs/research/`*
