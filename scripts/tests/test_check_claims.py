@@ -828,11 +828,35 @@ def test_invisible_markup_does_not_hide_a_claim(text, tmp_path):
     assert rules_by_line(scan(text, tmp_path)) == {(1, SPEED)}
 
 
-def test_decoded_control_characters_cannot_forge_a_bound_marker(tmp_path):
+@pytest.mark.parametrize("text", [
+    "Rust is f[aster](https://example.com) than the fallback.\n",  # link mid-word
+    "Rust is [faster][ref] than the fallback.\n\n[ref]: https://example.com\n",
+    "Rust is [50x](https://example.com) faster on 1M floats.\n",
+])
+def test_links_do_not_hide_a_claim(text, tmp_path):
+    assert rules_by_line(scan(text, tmp_path)) == {(1, SPEED)}
+
+
+@pytest.mark.parametrize("forged", [
+    "The fallback took &#1;2.4 to 5.9&#2; times as long.\n",  # decoded entities
+    "The fallback took \x012.4 to 5.9\x02 times as long.\n",  # raw control characters
+    "The fallback took \x042.4 to 5.9\x02 times as long.\n",
+])
+def test_control_characters_cannot_forge_a_bound_marker(forged, tmp_path):
     make_registry(tmp_path)
-    forged = "The fallback took &#1;2.4 to 5.9&#2; times as long.\n"
     assert rules_by_line(scan(forged, tmp_path)) == {(1, SPEED)}
+    # Also when another marker in the file is malformed (the file then binds nothing).
+    broken = forged + "\n<!-- claim:ks-max -->5.9 with no close.\n"
+    assert (1, SPEED) in rules_by_line(scan(broken, tmp_path))
     assert scan(KS, tmp_path) == []  # the real marker still binds
+
+
+def test_escaped_pipe_stays_inside_its_cell(tmp_path):
+    """"Yes &#124; experimental" renders as one cell, not a "Yes" verdict column."""
+    escaped = "| Tool | Notes |\n|---|---|\n| DeepEval | Yes &#124; experimental |\n"
+    assert scan(escaped, tmp_path) == []
+    split = "| Tool | Notes | x |\n|---|---|---|\n| DeepEval | Yes | experimental |\n"
+    assert rules_by_line(scan(split, tmp_path)) == {(1, TABLE)}  # mirror: a real column
 
 
 def test_visible_markup_look_alikes_pass(tmp_path):

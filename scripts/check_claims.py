@@ -196,10 +196,14 @@ _CLOSE = "\x02"
 _SENTINELS = {_OPEN_RESULTS: claims.RESULTS, _OPEN_DATED: claims.DATED}
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _COMMENT = re.compile(r"<!--[^\n]*?-->")
+_NO_SENTINELS = {ord(char): None for char in ("\x01", "\x02", "\x04")}
 _SENTINEL_SPLIT = re.compile("([\x01\x02\x04])")
 # An inline HTML tag ("<b>", "</span>", "<br/>"): a letter right after "<", so a
 # bound such as "<1ms" or "< 2 min" is text, not a tag.
 _INLINE_TAG = re.compile(r"</?[A-Za-z][\w-]*(?:\s[^<>\n]*)?/?>")
+# An inline or reference link (or image) reads as its text: "[text](url)", "[text][ref]".
+_LINK = re.compile(r"!?\[(?P<text>[^\[\]\n]*)\](?:\([^()\n]*\)|\[[^\[\]\n]*\])")
+_PIPE_ENTITY = re.compile(r"&(?:#124|#[xX]7[cC]|vert|verbar|VerticalLine);")
 
 _LEADING_MARKUP = re.compile(r"^\s*(?:(?:#+|>+|[-*+]|\d+[.)])\s+|#+(?=\S))*")
 _SENTENCE_END = re.compile(r"(?<=[.!?:;])\s+")
@@ -324,7 +328,10 @@ def _visible(line: str, *, markdown: bool) -> str:
             pieces.append(piece)
             continue
         if markdown:
-            piece = html.unescape(_INLINE_TAG.sub("", piece))
+            piece = _LINK.sub(r"\g<text>", piece)  # "f[aster](url)" reads "faster"
+            piece = _INLINE_TAG.sub("", piece)
+            # An escaped pipe is cell text, not a column break; keep it one.
+            piece = html.unescape(_PIPE_ENTITY.sub("¦", piece))
             piece = _INLINE_TAG.sub("", piece)
         pieces.append("".join(
             " " if char in "\r\n\t" else char for char in piece
@@ -552,7 +559,11 @@ def scan_text(
     # lines stay in the text (an unclosed "<!--" must not hide the prose after it).
     lines = [
         _visible(line, markdown=path.endswith(".md"))
-        for line in _COMMENT.sub("", _bind_markers(text, path, bound)).splitlines()
+        # Raw sentinel characters in the source are dropped first, so only a
+        # bound marker can ever produce one.
+        for line in _COMMENT.sub(
+            "", _bind_markers(text.translate(_NO_SENTINELS), path, bound)
+        ).splitlines()
     ]
     if path == "CHANGELOG.md":
         lines = _unreleased_only(lines)
