@@ -133,19 +133,82 @@ class TestMltkSuggest:
         for s in result["suggestions"]:
             assert s["category"] == "code"
 
-    def test_filter_unknown_category(self):
-        # SCENARIO: Filter by a category that no fix matches
-        # WHY: Should return empty list, not error
-        # EXPECTED: status=ok, suggestions=[], total=0
+    def test_unknown_category_is_refused(self):
+        # SCENARIO: Filter by a category that is not a fix category
+        # WHY: Filtering to zero reads as "nothing to fix" (GH #57)
+        # EXPECTED: status=error naming the value and the valid categories
         result = call_tool(
             "mltk_suggest",
             finding_json=_FINDING_WITH_FIXES,
             category="nonexistent",
         )
 
+        assert_error(result)
+        assert "nonexistent" in result["error"]
+        for name in ("code", "config", "data", "process"):
+            assert name in result["error"]
+        assert result["recoverable"] is True
+
+    def test_unknown_category_refused_without_fixes(self):
+        # SCENARIO: Unknown category on a finding that has no fixes
+        # WHY: Validation must run before the no-fixes early return
+        # EXPECTED: status=error
+        result = call_tool(
+            "mltk_suggest",
+            finding_json=_FINDING_NO_FIXES,
+            category="security",
+        )
+
+        assert_error(result)
+        assert "security" in result["error"]
+
+    def test_valid_category_matching_no_fix_is_ok(self):
+        # SCENARIO: Mirror -- a valid category that no fix on the finding has
+        # WHY: The refusal must only hit unknown names, not empty matches
+        # EXPECTED: status=ok, suggestions=[], total=0
+        finding = json.dumps({
+            "name": "x",
+            "suggested_fixes": [
+                {"category": "code", "title": "t", "description": "d",
+                 "confidence": "high", "code_snippet": ""},
+            ],
+        })
+        result = call_tool(
+            "mltk_suggest",
+            finding_json=finding,
+            category="process",
+        )
+
         assert_ok(result)
         assert result["suggestions"] == []
         assert result["total"] == 0
+        assert result["filtered_by"] == "process"
+
+    def test_valid_category_without_fixes_is_ok(self):
+        # SCENARIO: Mirror -- a valid category on a finding with no fixes
+        # WHY: Early return must still accept valid values
+        # EXPECTED: status=ok with the normalized category echoed
+        result = call_tool(
+            "mltk_suggest",
+            finding_json=_FINDING_NO_FIXES,
+            category=" Data ",
+        )
+
+        assert_ok(result)
+        assert result["suggestions"] == []
+        assert result["filtered_by"] == "data"
+
+    def test_suggest_categories_match_fix_suggestion(self):
+        # SCENARIO: Compare the MCP category list with FixSuggestion's
+        # WHY: The tool keeps its own constant to stay import-light;
+        #      it must not drift from the source of truth
+        # EXPECTED: same set
+        from mltk.mcp import server
+        from mltk.scan.finding import FixSuggestion
+
+        assert set(server._FIX_CATEGORIES) == set(
+            FixSuggestion._VALID_CATEGORIES
+        )
 
     def test_max_results_limits_output(self):
         # SCENARIO: Set max_results=2 on a finding with 6 fixes

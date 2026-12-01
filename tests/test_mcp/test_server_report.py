@@ -151,3 +151,45 @@ class TestMltkReport:
 
         assert_ok(result)
         assert "FAIL" in result["report_text"]
+
+    def test_report_scalar_results_json_refused(self):
+        # SCENARIO: results_json parses to a scalar
+        # WHY: Scalars used to be treated silently as "no results"
+        # EXPECTED: status=error naming the bad type
+        for bad in ("42", "true", '"x"', "null"):
+            result = call_tool(
+                "mltk_report", title="Scalar", results_json=bad,
+            )
+
+            assert_error(result)
+            assert "must be a JSON object or array" in result["error"]
+
+    def test_report_array_of_non_objects_refused(self):
+        # SCENARIO: results_json is an array holding a non-object item
+        # WHY: It used to fail with a raw AttributeError message
+        # EXPECTED: status=error naming the offending item
+        result = call_tool(
+            "mltk_report", title="Items", results_json='[{"passed": true}, 2]',
+        )
+
+        assert_error(result)
+        assert "items must be JSON objects" in result["error"]
+        assert "item 1" in result["error"]
+
+    def test_report_object_and_array_results_json_accepted(self):
+        # SCENARIO: Mirror -- an object and an array are still accepted
+        # WHY: The refusal must not touch the supported shapes
+        # EXPECTED: status=ok for all three, "[]" stays "no results"
+        one = call_tool(
+            "mltk_report", title="One", results_json='{"passed": true}',
+        )
+        many = call_tool(
+            "mltk_report", title="Many", results_json='[{"passed": true}]',
+        )
+        empty = call_tool(
+            "mltk_report", title="Empty", results_json="[]",
+        )
+
+        assert_ok(one)
+        assert_ok(many)
+        assert_ok(empty)

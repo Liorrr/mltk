@@ -271,16 +271,75 @@ class TestMltkExperiment:
         data = assert_valid_json(raw)
         assert data["status"] == "ok"
 
-    def test_invalid_strategy_falls_back_to_passed(self):
+    def test_unknown_strategy_is_refused(self):
         # SCENARIO: Pass an unrecognised rank_by strategy
-        # WHY: Should gracefully fall back, not error
-        # EXPECTED: status=ok, strategy reported as "passed"
+        # WHY: A silent fallback to "passed" ranks by a strategy the
+        #      caller did not ask for (GH #57)
+        # EXPECTED: status=error naming the value and the valid strategies
         result = call_tool(
             "mltk_experiment",
             finding_json=_FINDING_WITH_FIXES,
             rank_by="unknown_strategy",
         )
 
+        assert_error(result)
+        assert "unknown_strategy" in result["error"]
+        for name in ("passed", "delta", "composite"):
+            assert name in result["error"]
+        assert result["recoverable"] is True
+
+    def test_unknown_strategy_refused_without_fixes(self):
+        # SCENARIO: Unknown rank_by on a finding that has no fixes
+        # WHY: The no-fixes early return used to echo the raw value as ok
+        # EXPECTED: status=error, validation runs before the early return
+        result = call_tool(
+            "mltk_experiment",
+            finding_json=_FINDING_NO_FIXES,
+            rank_by="best",
+        )
+
+        assert_error(result)
+        assert "best" in result["error"]
+        assert "composite" in result["error"]
+
+    def test_valid_strategy_without_fixes_is_ok(self):
+        # SCENARIO: Mirror -- a valid rank_by on a finding with no fixes
+        # WHY: The refusal must not block valid values on the early return
+        # EXPECTED: status=ok, empty list, normalized strategy echoed
+        result = call_tool(
+            "mltk_experiment",
+            finding_json=_FINDING_NO_FIXES,
+            rank_by=" Delta ",
+        )
+
+        assert_ok(result)
+        assert result["ranked_fixes"] == []
+        assert result["strategy"] == "delta"
+
+    def test_strategy_case_insensitive(self):
+        # SCENARIO: Mirror -- valid strategy in mixed case with spaces
+        # WHY: Normalization must accept the documented names in any case
+        # EXPECTED: status=ok, strategy reported as "composite"
+        result = call_tool(
+            "mltk_experiment",
+            finding_json=_FINDING_WITH_FIXES,
+            rank_by="  COMPOSITE ",
+        )
+
+        assert_ok(result)
+        assert result["strategy"] == "composite"
+        assert len(result["ranked_fixes"]) > 0
+
+    def test_blank_strategy_uses_default(self):
+        # SCENARIO: rank_by is blank (the omitted value)
+        # WHY: Blank means the documented default, like mltk_eval's
+        #      solver/scorer; it is not an unknown name
+        # EXPECTED: status=ok, strategy reported as "passed"
+        result = call_tool(
+            "mltk_experiment",
+            finding_json=_FINDING_WITH_FIXES,
+            rank_by="  ",
+        )
+
         assert_ok(result)
         assert result["strategy"] == "passed"
-        assert len(result["ranked_fixes"]) > 0

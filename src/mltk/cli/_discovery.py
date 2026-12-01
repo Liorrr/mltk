@@ -71,6 +71,50 @@ def _short_key(full_module: str) -> str:
     return full_module.removeprefix("mltk.")
 
 
+def _domain_key(full_module: str) -> str:
+    """Turn ``mltk.domains.llm`` into the domain key ``llm``."""
+    return full_module.rsplit(".", 1)[-1]
+
+
+# Domain key (last dotted segment of each scan target) -> full target.
+# Derived from ``_SCAN_TARGETS`` so the two lists cannot drift apart.
+DOMAIN_TARGETS: dict[str, str] = {
+    _domain_key(target): target for target in _SCAN_TARGETS
+}
+if len(DOMAIN_TARGETS) != len(_SCAN_TARGETS):  # pragma: no cover
+    raise RuntimeError(
+        "Domain keys derived from _SCAN_TARGETS are not unique."
+    )
+
+# Valid domain keys, in scan order.
+DOMAIN_KEYS: tuple[str, ...] = tuple(DOMAIN_TARGETS)
+
+# Lower-cased display label -> domain key, so the label an agent reads
+# in ``mltk list`` output can be passed back as a domain. A label may
+# equal its own key once lower-cased ("NLP" -> "nlp"); that maps to the
+# same target, so it is not a collision.
+_LABEL_TO_DOMAIN: dict[str, str] = {
+    _CATEGORY_LABELS.get(_short_key(target), _short_key(target)).lower(): key
+    for key, target in DOMAIN_TARGETS.items()
+}
+
+
+def resolve_domain(value: str) -> str | None:
+    """Resolve a domain key or display label to its domain key.
+
+    Matching is case-insensitive and ignores surrounding whitespace.
+    Accepts a short key (``"llm"``) or a display label
+    (``"LLM Evaluation"``). Returns ``None`` for anything else,
+    including an empty string.
+    """
+    norm = (value or "").strip().lower()
+    if not norm:
+        return None
+    if norm in DOMAIN_TARGETS:
+        return norm
+    return _LABEL_TO_DOMAIN.get(norm)
+
+
 def _first_doc_line(func: Any) -> str:
     """Return the first non-empty line of a callable's docstring.
 
@@ -179,8 +223,9 @@ def _collect_from_package(
 
 def discover_assertions(
     filter_keyword: str = "",
+    domain: str | None = None,
 ) -> dict[str, list[dict[str, str]]]:
-    """Scan all known mltk subpackages and return assertion metadata.
+    """Scan known mltk subpackages and return assertion metadata.
 
     Returns a dict mapping human-readable category labels to lists of
     ``{"name": ..., "module": ..., "doc": ...}`` dicts.
@@ -191,11 +236,31 @@ def discover_assertions(
         If non-empty, only entries whose name, module path, or first
         docstring line contain this substring (case-insensitive) are
         included.
+    domain:
+        If given (non-blank), scan only that one domain. Accepts a
+        domain key from ``DOMAIN_KEYS`` or its display label, in any
+        case. A known domain whose optional dependencies are not
+        installed yields an empty result.
+
+    Raises
+    ------
+    ValueError
+        If *domain* is not a known domain key or label.
     """
+    targets = _SCAN_TARGETS
+    if domain is not None and domain.strip():
+        domain_key = resolve_domain(domain)
+        if domain_key is None:
+            raise ValueError(
+                f"Unknown domain {domain!r}. Valid domains: "
+                f"{', '.join(DOMAIN_KEYS)}."
+            )
+        targets = [DOMAIN_TARGETS[domain_key]]
+
     result: dict[str, list[dict[str, str]]] = {}
     kw = filter_keyword.strip().lower()
 
-    for target in _SCAN_TARGETS:
+    for target in targets:
         key = _short_key(target)
         label = _CATEGORY_LABELS.get(key, key)
         items = _collect_from_package(target)

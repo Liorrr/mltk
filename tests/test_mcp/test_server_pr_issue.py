@@ -625,3 +625,164 @@ class TestMltkCreateIssue:
         )
 
         assert_error(result)
+
+
+class TestCreateIssueConfigKeys:
+    """config_json keys are refused per tracker (GH #57)."""
+
+    _VALID = {
+        "github": {"repo": _REPO, "token": "t"},
+        "jira": {"url": "https://x", "email": "e@x", "token": "t"},
+        "asana": {"token": "t", "workspace_gid": "w"},
+        "linear": {"api_key": "k", "team_id": "t"},
+    }
+
+    @patch("mltk.integrations.linear_adapter.LinearAdapter")
+    @patch("mltk.integrations.asana_adapter.AsanaAdapter")
+    @patch("mltk.integrations.jira_adapter.JiraAdapter")
+    @patch("mltk.integrations.github_adapter.GitHubIssuesAdapter")
+    @patch("mltk.integrations.issue_linker.IssueLinker")
+    def test_every_accepted_key_passes(self, linker, gh, jira, asana, lin):
+        # SCENARIO: each tracker gets all of its accepted keys
+        # WHY: Mirror -- the refusal must not hit a key the code reads
+        # EXPECTED: status=ok for all four trackers
+        linker.return_value.create_from_finding.return_value = _ISSUE_KEY
+        for tracker, config in self._VALID.items():
+            result = call_tool(
+                "mltk_create_issue",
+                finding_json=_FINDING_JSON,
+                tracker=tracker,
+                config_json=json.dumps(config),
+            )
+            assert_ok(result)
+
+    @patch("mltk.integrations.github_adapter.GitHubIssuesAdapter")
+    @patch("mltk.integrations.issue_linker.IssueLinker")
+    def test_typo_key_refused(self, linker, gh):
+        # SCENARIO: "tokn" instead of "token"
+        # WHY: It was dropped and the ambient GITHUB_TOKEN was used
+        # EXPECTED: status=error naming the key and accepted keys,
+        #      no adapter built
+        result = call_tool(
+            "mltk_create_issue",
+            finding_json=_FINDING_JSON,
+            tracker="github",
+            config_json=json.dumps({"repo": _REPO, "tokn": "x"}),
+        )
+
+        assert_error(result)
+        assert "tokn" in result["error"]
+        assert "repo, token" in result["error"]
+        gh.assert_not_called()
+
+    @patch("mltk.integrations.github_adapter.GitHubIssuesAdapter")
+    @patch("mltk.integrations.issue_linker.IssueLinker")
+    def test_key_valid_for_other_tracker_refused(self, linker, gh):
+        # SCENARIO: a Linear key sent with tracker="github"
+        # WHY: Acceptance is per tracker
+        # EXPECTED: status=error
+        result = call_tool(
+            "mltk_create_issue",
+            finding_json=_FINDING_JSON,
+            tracker="github",
+            config_json=json.dumps({"api_key": "k"}),
+        )
+
+        assert_error(result)
+        assert "api_key" in result["error"]
+
+    def test_config_not_object_refused(self):
+        # SCENARIO: config_json is a JSON array / scalar
+        # WHY: Only an object carries adapter settings
+        # EXPECTED: status=error saying it must be a JSON object
+        for bad in ("[]", '"x"', "42", "null"):
+            result = call_tool(
+                "mltk_create_issue",
+                finding_json=_FINDING_JSON,
+                tracker="github",
+                config_json=bad,
+            )
+
+            assert_error(result)
+            assert "must be a JSON object" in result["error"]
+
+
+class TestFindingSeverity:
+    """Unknown finding severities are refused (GH #57)."""
+
+    @patch("mltk.integrations.github_adapter.GitHubIssuesAdapter")
+    @patch("mltk.integrations.issue_linker.IssueLinker")
+    def test_unknown_severity_refused_by_issue(self, linker, gh):
+        # SCENARIO: severity "high" is not an mltk severity
+        # WHY: It used to become WARNING silently
+        # EXPECTED: status=error naming the value and the valid three
+        finding = json.dumps({"name": "x", "severity": "high"})
+
+        result = call_tool(
+            "mltk_create_issue",
+            finding_json=finding,
+            tracker="github",
+            config_json=_GH_CONFIG_JSON,
+        )
+
+        assert_error(result)
+        assert "'high'" in result["error"]
+        for valid in ("critical", "warning", "info"):
+            assert valid in result["error"]
+        gh.assert_not_called()
+
+    @patch("mltk.integrations.pr_generator.PullRequestGenerator")
+    @patch("mltk.integrations.github_adapter.GitHubIssuesAdapter")
+    @patch("mltk.experiment.worktree.find_git_root", return_value=Path("/repo"))
+    @patch("mltk.experiment.worktree.git_available", return_value=True)
+    def test_unknown_severity_refused_by_pr(
+        self, git_avail, git_root, gh, gen,
+    ):
+        # SCENARIO: same bad severity through mltk_create_pr
+        # WHY: Both tools share the finding parser
+        # EXPECTED: status=error, no PR generator call
+        finding = json.dumps({"name": "x", "severity": "high"})
+
+        result = call_tool(
+            "mltk_create_pr",
+            finding_json=finding,
+            fix_json=_FIX_JSON,
+            repo=_REPO,
+        )
+
+        assert_error(result)
+        assert "'high'" in result["error"]
+        assert "critical, warning, info" in result.get(
+            "suggested_action", "",
+        )
+        gen.return_value.create_pr.assert_not_called()
+
+    @patch("mltk.integrations.github_adapter.GitHubIssuesAdapter")
+    @patch("mltk.integrations.issue_linker.IssueLinker")
+    def test_valid_severities_accepted(self, linker, gh):
+        # SCENARIO: critical / warning / info in any case, or no severity
+        # WHY: Mirror -- the refusal keeps the supported values; a
+        #      missing severity keeps its "warning" default
+        # EXPECTED: status=ok and the parsed severity matches
+        linker.return_value.create_from_finding.return_value = _ISSUE_KEY
+        expected = {
+            "critical": Severity.CRITICAL,
+            "WARNING": Severity.WARNING,
+            "Info": Severity.INFO,
+            " info ": Severity.INFO,
+            None: Severity.WARNING,
+        }
+        for given, want in expected.items():
+            data = {"name": "x"}
+            if given is not None:
+                data["severity"] = given
+            result = call_tool(
+                "mltk_create_issue",
+                finding_json=json.dumps(data),
+                tracker="github",
+                config_json=_GH_CONFIG_JSON,
+            )
+
+            assert_ok(result)
+            finding = linker.return_value.create_from_finding.call_args[0][0]
+            assert finding.result.severity == want

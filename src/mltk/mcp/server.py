@@ -45,11 +45,169 @@ _SERVER_DESCRIPTION = (
 
 __all__ = ["create_server", "run_server"]
 
-_SCANNER_NAMES = (
-    "data, drift, bias, overfit, calibration, "
-    "robustness, leakage, slice"
+# Built-in scanner names. A test pins this to
+# ``mltk.scan.scanners.BUILTIN_SCANNERS``; the copy lives here so the
+# server module does not import ``mltk.scan`` when it loads.
+_BUILTIN_SCANNER_NAMES: tuple[str, ...] = (
+    "data", "drift", "bias", "overfit", "calibration",
+    "robustness", "leakage", "slice",
 )
+# Comma-joined form kept for the ``scanners_available`` response field.
+_SCANNER_NAMES = ", ".join(_BUILTIN_SCANNER_NAMES)
+
+# ``FixSuggestion`` categories (``mltk.scan.finding``); pinned by a test.
+_FIX_CATEGORIES: tuple[str, ...] = ("code", "config", "data", "process")
+
+# ``mltk_experiment`` ranking strategies; the first is the default.
+_RANK_STRATEGIES: tuple[str, ...] = ("passed", "delta", "composite")
+
+# ``mltk_create_issue`` config_json keys each tracker reads.
+_ISSUE_CONFIG_KEYS: dict[str, tuple[str, ...]] = {
+    "github": ("repo", "token"),
+    "jira": ("url", "email", "token"),
+    "asana": ("token", "workspace_gid"),
+    "linear": ("api_key", "team_id"),
+}
+
+# Finding severities ``_finding_from_json`` accepts (any case).
+_FINDING_SEVERITIES: tuple[str, ...] = ("critical", "warning", "info")
+
 _IMPORT_LOCAL_EXTENSIONS = {".csv", ".json", ".parquet", ".pq"}
+
+
+def _parse_scanner_selection(scanners: str) -> list[str] | None:
+    """Parse the ``mltk_scan`` ``scanners`` argument.
+
+    Returns ``None`` for ``"all"`` (any case, surrounding whitespace
+    ignored), meaning no filter. Otherwise returns the comma-separated
+    names, stripped, in order, without duplicates. Names are matched
+    exactly, as the scan engine matches them.
+
+    Raises:
+        ValueError: the value names no scanner (e.g. ``""`` or ``","``).
+    """
+    raw = scanners or ""
+    if raw.strip().lower() == "all":
+        return None
+    names = list(dict.fromkeys(
+        part.strip() for part in raw.split(",") if part.strip()
+    ))
+    if not names:
+        raise ValueError(
+            f"scanners={scanners!r} selects no scanner. Pass 'all' or a "
+            f"comma-separated list of scanner names ({_SCANNER_NAMES})."
+        )
+    return names
+
+
+def _unknown_scanners_error(
+    selected: list[str], valid: list[str],
+) -> str | None:
+    """Return an error response if *selected* has names not in *valid*."""
+    unknown = [name for name in selected if name not in valid]
+    if not unknown:
+        return None
+    return _error(
+        "Unknown scanner name(s): "
+        + ", ".join(repr(name) for name in unknown)
+        + f". Valid names: {', '.join(valid)}.",
+        suggested_action=(
+            "Use names from the valid list, or scanners='all'."
+        ),
+    )
+
+
+def _report_scanner_names(report: dict[str, Any]) -> list[str]:
+    """Return every scanner name a saved scan report mentions.
+
+    Collects ``scanners_run``, ``scanners_skipped``, the keys of
+    ``scanners_errored`` and each finding's ``scanner_name``, so custom
+    scanners recorded in the report are valid filter names.
+    """
+    names: list[str] = []
+    for key in ("scanners_run", "scanners_skipped"):
+        value = report.get(key)
+        if isinstance(value, list):
+            names.extend(n for n in value if isinstance(n, str) and n)
+    errored = report.get("scanners_errored")
+    if isinstance(errored, dict):
+        names.extend(n for n in errored if isinstance(n, str) and n)
+    findings = report.get("findings")
+    if isinstance(findings, list):
+        for finding in findings:
+            if isinstance(finding, dict):
+                name = finding.get("scanner_name")
+                if isinstance(name, str) and name:
+                    names.append(name)
+    return list(dict.fromkeys(names))
+
+
+def _filter_scan_report(
+    report: dict[str, Any], selected: list[str] | None,
+) -> dict[str, Any]:
+    """Apply a scanner selection to a saved report's findings.
+
+    ``selected=None`` returns the findings and ``scanners_run``
+    unchanged, with no ``unattributed_findings`` key. Otherwise only
+    findings whose ``scanner_name`` is selected are kept in
+    ``findings``, and ``scanners_run``, ``scanners_errored`` and
+    ``scanners_skipped`` are filtered the same way. Findings with a
+    missing or empty ``scanner_name`` cannot be attributed to any
+    scanner, so they are never dropped: they come back in
+    ``unattributed_findings``. ``scanners_not_in_report`` lists selected
+    names the report does not mention at all: not run, not errored, not
+    skipped and with no findings.
+    """
+    findings = report.get("findings", [])
+    scanners_run = report.get("scanners_run", [])
+    if selected is None:
+        return {
+            "findings": findings,
+            "scanners_run": scanners_run,
+            "scanners_filter": "all",
+            "scanners_not_in_report": [],
+        }
+    chosen = set(selected)
+    run_list = [
+        n for n in (scanners_run if isinstance(scanners_run, list) else [])
+        if isinstance(n, str)
+    ]
+    dict_findings = [
+        f for f in (findings if isinstance(findings, list) else [])
+        if isinstance(f, dict)
+    ]
+
+    def _name(f: dict[str, Any]) -> str:
+        value = f.get("scanner_name")
+        return value.strip() if isinstance(value, str) else ""
+
+    raw_errored = report.get("scanners_errored")
+    errored = {
+        str(k): str(v) for k, v in raw_errored.items()
+    } if isinstance(raw_errored, dict) else {}
+    raw_skipped = report.get("scanners_skipped")
+    skipped = [
+        n for n in raw_skipped if isinstance(n, str)
+    ] if isinstance(raw_skipped, list) else []
+    mentioned = {
+        *run_list, *errored, *skipped,
+        *(_name(f) for f in dict_findings),
+    }
+    return {
+        "findings": [f for f in dict_findings if _name(f) in chosen],
+        "unattributed_findings": [
+            f for f in dict_findings if not _name(f)
+        ],
+        "scanners_run": [n for n in run_list if n in chosen],
+        "scanners_errored": {
+            n: errored[n] for n in selected if n in errored
+        },
+        "scanners_skipped": [n for n in selected if n in skipped],
+        "scanners_filter": list(selected),
+        "scanners_not_in_report": [
+            n for n in selected if n not in mentioned
+        ],
+    }
 
 
 def _is_local_import_source(source: str) -> bool:
@@ -369,7 +527,7 @@ def _with_hint(
 def _scan_next_step(findings: list[dict[str, Any]]) -> str:
     """Return severity-conditional suggested_next_step."""
     severities = {
-        f.get("severity", "").lower() for f in findings
+        str(f.get("severity") or "").lower() for f in findings
     }
     if "critical" in severities:
         return (
@@ -386,6 +544,57 @@ def _scan_next_step(findings: list[dict[str, Any]]) -> str:
         "Only informational findings. Run mltk_report "
         "to document results."
     )
+
+
+def _filtered_scan_next_step(view: dict[str, Any]) -> str:
+    """Return suggested_next_step for a filtered saved-report view.
+
+    Severity follows the selected findings plus the unattributed ones.
+    Unattributed findings and selected scanners that did not run are
+    called out in the text.
+    """
+    unattributed = view.get("unattributed_findings", [])
+    not_run = view.get("scanners_not_in_report", [])
+    considered = [*view["findings"], *unattributed]
+    rerun = (
+        "re-run the scan with them (mltk scan CLI or the Python API)"
+    )
+    errored = view.get("scanners_errored", {})
+    skipped = view.get("scanners_skipped", [])
+    notes = []
+    if errored:
+        notes.append(
+            "Selected scanner(s) errored in this report: "
+            + "; ".join(f"{n}: {e}" for n, e in errored.items())
+            + "."
+        )
+    if skipped:
+        notes.append(
+            "Selected scanner(s) were skipped in this report "
+            "(missing inputs): " + ", ".join(skipped) + "."
+        )
+    if not considered and (not_run or errored or skipped):
+        parts = list(notes)
+        if not_run:
+            parts.append(
+                "Selected scanner(s) did not run in this report: "
+                + ", ".join(not_run) + "."
+            )
+        return " ".join(parts) + f" No findings exist for them; {rerun}."
+    step = _scan_next_step(considered)
+    if notes:
+        step += " " + " ".join(notes)
+    if unattributed:
+        step += (
+            f" {len(unattributed)} finding(s) carry no scanner name "
+            "and were not filtered; see unattributed_findings."
+        )
+    if not_run:
+        step += (
+            " Selected scanner(s) did not run in this report: "
+            + ", ".join(not_run) + f"; {rerun}."
+        )
+    return step
 
 
 def create_server() -> FastMCP:
@@ -417,10 +626,20 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
         no ML/data scan is performed because scans require model + data
         inputs via the CLI.
 
+        For a JSON report, ``scanners`` keeps only findings from the
+        selected scanners and adds ``scanners_filter`` and
+        ``scanners_not_in_report`` to the response. Findings that carry
+        no scanner name are never dropped by a filter: they are returned
+        in ``unattributed_findings``.
+
         Args:
             path: Path to Python file, directory, or
                 JSON scan report to load.
-            scanners: Comma-separated names or 'all'.
+            scanners: 'all' (any case) or comma-separated scanner names:
+                data, drift, bias, overfit, calibration, robustness,
+                leakage, slice. For a JSON report, scanner names
+                recorded in the report are also accepted. Unknown
+                names and an empty list are refused.
         """
         try:
             target = confine_path(path)
@@ -429,26 +648,65 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     f"Path not found: {path}",
                     suggested_action="Provide a valid path.",
                 )
-            enabled = None
-            if scanners.strip().lower() != "all":
-                enabled = [
-                    s.strip() for s in scanners.split(",")
-                    if s.strip()
-                ]
+            try:
+                selected = _parse_scanner_selection(scanners)
+            except ValueError as exc:
+                return _error(
+                    str(exc),
+                    suggested_action=(
+                        "Pass scanners='all' or a comma-separated "
+                        "list of scanner names."
+                    ),
+                )
             if target.suffix == ".json":
                 raw = json.loads(
                     target.read_text(encoding="utf-8")
                 )
-                findings = raw.get("findings", [])
+                if not isinstance(raw, dict):
+                    return _error(
+                        "Scan report must be a JSON object.",
+                        suggested_action=(
+                            "Pass a report written by ScanReport.to_json()."
+                        ),
+                    )
+                report_findings = raw.get("findings", [])
+                if not isinstance(report_findings, list) or not all(
+                    isinstance(f, dict) for f in report_findings
+                ):
+                    return _error(
+                        "Scan report 'findings' must be a list of JSON "
+                        "objects.",
+                        suggested_action=(
+                            "Pass a report written by ScanReport.to_json()."
+                        ),
+                    )
+                if selected is not None:
+                    refusal = _unknown_scanners_error(
+                        selected,
+                        list(dict.fromkeys((
+                            *_BUILTIN_SCANNER_NAMES,
+                            *_report_scanner_names(raw),
+                        ))),
+                    )
+                    if refusal is not None:
+                        return refusal
+                view = _filter_scan_report(raw, selected)
                 return _ok(_with_hint("mltk_scan", {
                     "scan_performed": True,
-                    "findings": findings,
-                    "scanners_run": raw.get("scanners_run", []),
+                    **view,
                     "duration_ms": raw.get("duration_ms", 0),
                     "suggested_next_step": (
-                        _scan_next_step(findings)
+                        _scan_next_step(view["findings"])
+                        if selected is None
+                        else _filtered_scan_next_step(view)
                     ),
                 }))
+            if selected is not None:
+                refusal = _unknown_scanners_error(
+                    selected, list(_BUILTIN_SCANNER_NAMES),
+                )
+                if refusal is not None:
+                    return refusal
             files: list[str] = []
             if target.is_dir():
                 files = [
@@ -468,7 +726,7 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     "the mltk CLI with model + data."
                 ),
                 "scanners_available": _SCANNER_NAMES,
-                "enabled": enabled or "all",
+                "enabled": selected if selected is not None else "all",
                 "python_files": files,
                 "file_count": len(files),
                 "suggested_next_step": (
@@ -595,20 +853,41 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
         """List available mltk assertions for ML testing.
 
         Args:
-            filter_text: Keyword filter (e.g. 'drift').
-            domain: Domain filter: data, model, llm,
-                training, monitor, inference, compliance.
+            filter_text: Keyword filter (e.g. 'drift'), matched against
+                name, module and description within the chosen domain.
+            domain: Restrict the listing to one domain. Valid keys:
+                data, model, container, cost, eval, llm, nlp, cv,
+                speech, tabular, rl, multimodal, recommendation,
+                codegen, healthcare, monitor, inference, pipeline,
+                training, testing, parity, compliance. The display
+                label (e.g. 'LLM Evaluation') is also accepted; case
+                does not matter. Empty = all domains. Unknown values
+                are refused. A domain whose optional extras are not
+                installed lists nothing.
         """
         try:
             from mltk.cli._discovery import (
+                DOMAIN_KEYS,
                 discover_assertions,
+                resolve_domain,
             )
-            kw = filter_text.strip()
-            if domain.strip() and not kw:
-                kw = domain.strip()
-            elif domain.strip():
-                kw = f"{kw} {domain.strip()}"
-            entries = discover_assertions(kw)
+            domain_key: str | None = None
+            if domain.strip():
+                domain_key = resolve_domain(domain)
+                if domain_key is None:
+                    return _error(
+                        f"Unknown domain {domain!r}. Valid domains: "
+                        f"{', '.join(DOMAIN_KEYS)}.",
+                        suggested_action=(
+                            "Pass one of the listed domains (or its "
+                            "display label), or leave domain empty to "
+                            "list every domain. Use filter_text for a "
+                            "keyword search."
+                        ),
+                    )
+            entries = discover_assertions(
+                filter_text.strip(), domain=domain_key,
+            )
             total = sum(len(v) for v in entries.values())
             assertions: list[dict[str, str]] = []
             domains_found: list[str] = []
@@ -624,6 +903,7 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 "total": total,
                 "assertions": assertions,
                 "domains": domains_found,
+                "domain_filter": domain_key or "all",
                 "suggested_next_step": (
                     "Pick an assertion for your tests, "
                     "or run mltk_scan to auto-generate."
@@ -820,16 +1100,38 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
         Args:
             title: Report title.
             description: What was tested.
-            results_json: JSON string of results.
+            results_json: JSON object (one result) or array of results.
+                Other JSON values are refused.
         """
         try:
             results: list[dict[str, Any]] = []
             if results_json.strip():
                 parsed = json.loads(results_json)
                 if isinstance(parsed, list):
+                    bad = [
+                        i for i, item in enumerate(parsed)
+                        if not isinstance(item, dict)
+                    ]
+                    if bad:
+                        return _error(
+                            "results_json items must be JSON objects; "
+                            f"item {bad[0]} is "
+                            f"{type(parsed[bad[0]]).__name__}.",
+                            suggested_action=(
+                                "Pass a result object or a list of them."
+                            ),
+                        )
                     results = parsed
                 elif isinstance(parsed, dict):
                     results = [parsed]
+                else:
+                    return _error(
+                        "results_json must be a JSON object or array, "
+                        f"got {type(parsed).__name__}.",
+                        suggested_action=(
+                            "Pass a result object or a list of them."
+                        ),
+                    )
             now = datetime.now(timezone.utc).strftime(
                 "%Y-%m-%d %H:%M UTC"
             )
@@ -898,7 +1200,8 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
             finding_json: JSON string of a single scan finding
                 (as produced by mltk_scan or ScanReport.to_json()).
             category: Filter by category: code, config, data,
-                process. Empty = all categories.
+                process (any case). Empty = all categories. Unknown
+                values are refused.
             max_results: Maximum number of suggestions to return.
         """
         try:
@@ -924,21 +1227,28 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                         "Pass one finding at a time."
                     ),
                 )
+            cat = (category or "").strip().lower()
+            if cat and cat not in _FIX_CATEGORIES:
+                return _error(
+                    f"Unknown category {category!r}. Valid categories: "
+                    f"{', '.join(_FIX_CATEGORIES)} (empty = all).",
+                    suggested_action=(
+                        "Pass one of the listed categories, or leave "
+                        "category empty for all suggestions."
+                    ),
+                )
             fixes = parsed.get("suggested_fixes", [])
             if not fixes:
                 return _ok(_with_hint("mltk_suggest", {
                     "suggestions": [],
                     "total": 0,
-                    "filtered_by": (
-                        category.strip().lower() or "none"
-                    ),
+                    "filtered_by": cat or "none",
                     "suggested_next_step": (
                         "No suggestions available for this "
                         "finding. Run mltk_scan with more "
                         "scanners for deeper analysis."
                     ),
                 }))
-            cat = category.strip().lower()
             if cat:
                 fixes = [
                     f for f in fixes
@@ -988,8 +1298,10 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
         Args:
             finding_json: JSON string of a single scan finding
                 (from mltk_scan or ScanReport.to_json()).
-            rank_by: Strategy: "passed" (confidence-first),
+            rank_by: Strategy: "passed" (confidence-first, default),
                 "delta" (actionability-first), "composite" (balanced).
+                Any case; empty means "passed". Unknown values are
+                refused.
             max_results: Maximum results to return (1-50).
             sandbox: If True, return an unsupported-mode error. Use False
                 for heuristic ranking.
@@ -1018,6 +1330,22 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     ),
                 )
 
+            # Blank is the omitted value and means the documented default,
+            # as for mltk_eval's solver/scorer. Any other unknown name is
+            # refused rather than ranked by a strategy nobody asked for.
+            strategy = (
+                (rank_by or "").strip().lower() or _RANK_STRATEGIES[0]
+            )
+            if strategy not in _RANK_STRATEGIES:
+                return _error(
+                    f"Unknown rank_by {rank_by!r}. Valid strategies: "
+                    f"{', '.join(_RANK_STRATEGIES)}.",
+                    suggested_action=(
+                        "Pass one of the listed strategies, or omit "
+                        "rank_by for the default ('passed')."
+                    ),
+                )
+
             if sandbox:
                 return _error(
                     "sandbox=True is not supported for findings passed as JSON: "
@@ -1032,7 +1360,7 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 return _ok(_with_hint("mltk_experiment", {
                     "ranked_fixes": [],
                     "total": 0,
-                    "strategy": rank_by,
+                    "strategy": strategy,
                     "suggested_next_step": (
                         "No fixes available for this finding. "
                         "Run mltk_suggest first to generate "
@@ -1062,7 +1390,6 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     "_snip": snip_score,
                 })
 
-            strategy = rank_by.strip().lower()
             if strategy == "delta":
                 scored.sort(
                     key=lambda x: (
@@ -1079,15 +1406,13 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     ),
                     reverse=True,
                 )
-            else:
-                # "passed" or any unrecognised strategy
+            else:  # "passed"
                 scored.sort(
                     key=lambda x: (
                         x["_conf"], x["_cat"], x["_snip"],
                     ),
                     reverse=True,
                 )
-                strategy = "passed"
 
             limit = max(1, min(max_results, 50))
             scored = scored[:limit]
@@ -1238,6 +1563,8 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 used by Linear when ``team_id`` is omitted; ignored
                 for GitHub).
             config_json: JSON with adapter credentials.
+                Must be a JSON object; keys other than the ones listed
+                for the tracker are refused.
                 GitHub: ``{"repo": "owner/name", "token": "ghp_..."}``
                 Jira: ``{"url": "https://...", "email": "...", "token": "..."}``
                 Asana: ``{"token": "...", "workspace_gid": "..."}``
@@ -1376,6 +1703,25 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                 ),
             )
 
+        if not golden_path:
+            orphans = [
+                opt for opt, given in (
+                    ("judge", judge),
+                    ("golden_target_column", golden_target_column),
+                    ("golden_key", golden_key),
+                    ("golden_key_column", golden_key_column),
+                ) if given
+            ]
+            if orphans:
+                return _error(
+                    ", ".join(orphans)
+                    + (" requires" if len(orphans) == 1 else " require")
+                    + " golden_path, which was not set.",
+                    suggested_action=(
+                        "Pass golden_path, or drop the option."
+                    ),
+                )
+
         try:
             confined_source = (
                 str(confine_path(source))
@@ -1501,6 +1847,10 @@ def _finding_from_json(
     Shared by ``_create_pr_impl`` and ``_create_issue_impl``
     to avoid duplicating the Severity-map + TestResult
     construction.
+
+    Raises:
+        ValueError: the finding names a severity other than critical,
+            warning or info.
     """
     from mltk.core.result import Severity, TestResult
     from mltk.scan.finding import ScanFinding
@@ -1513,6 +1863,15 @@ def _finding_from_json(
         "warning": Severity.WARNING,
         "info": Severity.INFO,
     }
+    # A missing severity keeps the "warning" default; a given one must be
+    # a known name.
+    severity_raw = result_data.get("severity", "warning")
+    severity = _sev_map.get(str(severity_raw).strip().lower())
+    if severity is None:
+        raise ValueError(
+            f"Unknown finding severity {severity_raw!r}. Valid values: "
+            + ", ".join(_FINDING_SEVERITIES) + " (any case)."
+        )
     details = result_data.get("details", {})
     if not isinstance(details, dict):
         details = {}
@@ -1523,10 +1882,7 @@ def _finding_from_json(
     _baseline = TestResult(
         name=result_data.get("name", ""),
         passed=bool(result_data.get("passed", False)),
-        severity=_sev_map.get(
-            str(result_data.get("severity", "warning")).lower(),
-            Severity.WARNING,
-        ),
+        severity=severity,
         message=str(result_data.get("message", "")),
         details=details,
         duration_ms=duration_ms,
@@ -1611,7 +1967,16 @@ def _create_pr_impl(
         code_snippet=fix_data.get("code_snippet", ""),
     )
 
-    finding_obj = _finding_from_json(finding_data, fixes=[fix_obj])
+    try:
+        finding_obj = _finding_from_json(finding_data, fixes=[fix_obj])
+    except ValueError as exc:
+        return _error(
+            str(exc),
+            suggested_action=(
+                "Set severity to one of: "
+                + ", ".join(_FINDING_SEVERITIES) + "."
+            ),
+        )
 
     github = GitHubIssuesAdapter(repo)
     if not github.token:
@@ -1677,6 +2042,12 @@ def _create_issue_impl(
             f"Invalid config_json: {exc}",
             suggested_action="Pass valid JSON with adapter credentials.",
         )
+    if not isinstance(config, dict):
+        return _error(
+            "config_json must be a JSON object, got "
+            f"{type(config).__name__}.",
+            suggested_action="Pass an object such as {'repo': 'o/n'}.",
+        )
 
     tracker_lower = tracker.strip().lower()
     supported_trackers = ("github", "jira", "asana", "linear")
@@ -1686,6 +2057,27 @@ def _create_issue_impl(
             "Use 'github', 'jira', 'asana', or 'linear'.",
             suggested_action=(
                 "Set tracker to 'github', 'jira', 'asana', or 'linear'."
+            ),
+        )
+
+    accepted = _ISSUE_CONFIG_KEYS[tracker_lower]
+    unknown = [key for key in config if key not in accepted]
+    if unknown:
+        return _error(
+            f"Unknown config_json key(s) for tracker {tracker_lower!r}: "
+            + ", ".join(repr(key) for key in unknown)
+            + f". Accepted keys: {', '.join(accepted)}.",
+            suggested_action="Use only the accepted keys.",
+        )
+
+    try:
+        finding_obj = _finding_from_json(finding_data)
+    except ValueError as exc:
+        return _error(
+            str(exc),
+            suggested_action=(
+                "Set severity to one of: "
+                + ", ".join(_FINDING_SEVERITIES) + "."
             ),
         )
 
@@ -1719,8 +2111,6 @@ def _create_issue_impl(
             api_key=config.get("api_key"),
             team_id=config.get("team_id"),
         )
-
-    finding_obj = _finding_from_json(finding_data)
 
     linker = IssueLinker(adapter)
     issue_key = linker.create_from_finding(

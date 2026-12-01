@@ -109,3 +109,34 @@ def test_import_register_blocked_by_quality_gate(
 def test_import_missing_source_errors() -> None:
     data = _call_import(source="does/not/exist.csv")
     assert_error(data)
+
+
+def test_import_golden_options_without_golden_path_refused() -> None:
+    cases = {
+        "judge": {"judge": True},
+        "golden_key": {"golden_key": "id"},
+        "golden_key_column": {"golden_key_column": "id"},
+        "golden_target_column": {"golden_target_column": "gold"},
+    }
+    for option, kwargs in cases.items():
+        data = _call_import(source=str(TINY_CSV), **kwargs)
+        assert_error(data)
+        assert option in data["error"]
+        assert "golden_path" in data["error"]
+
+
+def test_import_golden_options_with_golden_path_accepted(
+    tmp_path: Path,
+) -> None:
+    golden = tmp_path / "golden.csv"
+    golden.write_text("id,gold\n1,a\n2,b\n", encoding="utf-8")
+    data = _call_import(
+        source=str(TINY_CSV),
+        golden_path=str(golden),
+        golden_target_column="gold",
+        golden_key="id",
+        golden_key_column="id",
+        judge=True,
+    )
+    assert_ok(data)
+    assert "golden_binding" in data
