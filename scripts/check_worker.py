@@ -123,6 +123,9 @@ def report_problems(text: str | None) -> list[str]:
               for field in REPORT_FIELDS}
     problems = [f"report block is missing **{field}:**"
                 for field, label in labels.items() if not label]
+    # Each field once: with two Status lines, which one counts is ambiguous.
+    problems += [f"report block repeats **{field}:**" for field in REPORT_FIELDS
+                 if len(re.findall(rf"^\*\*{re.escape(field)}:\*\*", block, re.MULTILINE)) > 1]
     # A field's value runs to the next field label or heading; a value may be a
     # list on the following lines. Blank values and <placeholders> fail.
     ends = sorted([label.start() for label in labels.values() if label]

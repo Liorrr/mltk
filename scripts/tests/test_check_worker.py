@@ -290,3 +290,19 @@ def test_owned_globs_are_normalized_like_paths():
     assert problems == []
     problems = check_worker.check(["BACKLOG.md"], ["src/mltk/scan/**/../x"], ["tests"], REPORT)
     assert problems == ["outside owned paths: BACKLOG.md"]
+
+
+@pytest.mark.parametrize(("report", "field"), [
+    (REPORT + "**Status:** partial\n", "Status"),
+    (REPORT.replace("**Status:** done", "**Status:** partial\n**Status:** done", 1), "Status"),
+    (REPORT + "**Notes:** more\n", "Notes"),
+])
+def test_repeated_report_field_fails(report, field):
+    problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
+    assert f"report block repeats **{field}:**" in problems, problems
+
+
+def test_repeated_fields_in_an_earlier_block_do_not_count():
+    """Only the last block is the worker's own, so an echoed template is ignored."""
+    assert check_worker.check(["docs/index.md"], ["docs/**"], [],
+                              TEMPLATE + TEMPLATE + "\n" + REPORT) == []
