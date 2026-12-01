@@ -155,10 +155,9 @@ DEFAULT_GLINER_ENTITIES: list[str] = [
 def _get_presidio_analyzer() -> Any:
     """Create and cache the Presidio AnalyzerEngine with spaCy backend.
 
-    Presidio's AnalyzerEngine is expensive to initialize (~2-5 seconds on
-    first call) because it loads the spaCy NLP model (en_core_web_lg) and
-    registers all built-in recognizers. We cache it so subsequent calls
-    within the same process are instant.
+    Creating Presidio's AnalyzerEngine loads the spaCy NLP model
+    (en_core_web_lg) and registers all built-in recognizers, so it is
+    created once and cached; later calls in the same process reuse it.
 
     Returns:
         A configured ``presidio_analyzer.AnalyzerEngine`` instance.

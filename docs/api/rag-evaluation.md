@@ -679,7 +679,7 @@ class TestEndToEnd:
 Use pytest markers to run specific layers in different CI stages:
 
 ```bash
-# Fast CI gate — no LLM calls, runs in milliseconds
+# Fast CI gate — no LLM calls
 pytest tests/test_rag_pipeline.py -m "not llm_judge" -q
 
 # Nightly — include LLM judge evaluation

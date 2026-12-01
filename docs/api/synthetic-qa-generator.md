@@ -57,10 +57,10 @@ evaluation / CI gate
 
 ## Two Modes
 
-| Mode | When to use | Dependencies | Speed |
+| Mode | When to use | Dependencies | Cost |
 |------|-------------|-------------|-------|
-| **Template** | CI/CD, smoke tests, deterministic fixtures | None (stdlib only) | Instant |
-| **LLM** | Quality evals, diverse coverage, release testing | Any `str -> str` callable | ~1s/pair |
+| **Template** | CI/CD, smoke tests, deterministic fixtures | None (stdlib only) | No model calls |
+| **LLM** | Quality evals, diverse coverage, release testing | Any `str -> str` callable | LLM calls per pair, plus quality-filter retries |
 
 Template mode is the default. Pass `llm_fn` to switch to
 LLM mode.
@@ -90,7 +90,7 @@ right tool for release evaluation and coverage testing.
 ```python
 from mltk.domains.llm.synthetic import SyntheticQAGenerator
 
-# Template mode -- zero deps, instant, CI-safe
+# Template mode -- zero deps, no model calls, CI-safe
 gen = SyntheticQAGenerator()
 pairs = gen.generate_from_text(document, n=10)
 

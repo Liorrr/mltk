@@ -501,32 +501,28 @@ Default --> method="regex"
 - **Healthcare or legal domains** with non-standard
   entity types: `gliner`. Specify your entity taxonomy
   at runtime without fine-tuning any model.
-- **You just want everything caught**: `hybrid`. The
-  performance cost of NER is the dominant factor anyway
-  -- regex adds negligible overhead on top.
+- **You just want everything caught**: `hybrid`. It
+  runs regex and NER on every text and merges the
+  matches.
 
 ---
 
 ## Performance Characteristics
 
-Approximate timings per text cell. Actual numbers depend
-on text length, hardware, and model caching.
+What each method does per text. Timings depend on text length, hardware, and
+model caching; none are published yet.
 
-| Method | Per-text latency | First-call overhead | Dependencies |
-|--------|-----------------|---------------------|--------------|
-| `regex` | ~1ms | None | None |
-| `ner` | ~50-100ms | ~5-10s (spaCy model download) | `presidio-analyzer`, `spacy` |
-| `gliner` | ~100-200ms | ~5-10s (transformer download) | `gliner` |
-| `hybrid` | ~100-150ms | ~5-10s (spaCy model download) | `presidio-analyzer`, `spacy` |
+| Method | Work per text | First call | Dependencies |
+|--------|---------------|------------|--------------|
+| `regex` | Regular expressions only | No setup | None |
+| `ner` | Presidio with a spaCy model | Loads (and may download) the spaCy model | `presidio-analyzer`, `spacy` |
+| `gliner` | One GLiNER transformer pass | Loads (and may download) the GLiNER model | `gliner` |
+| `hybrid` | Regex plus Presidio/spaCy NER, merged | Loads (and may download) the spaCy model | `presidio-analyzer`, `spacy` |
 
 ### Batch scaling
 
-| Texts | `regex` | `ner` | `gliner` | `hybrid` |
-|-------|---------|-------|----------|----------|
-| 10 | <10ms | ~0.5-1s | ~1-2s | ~1-1.5s |
-| 100 | ~100ms | ~5-10s | ~10-20s | ~10-15s |
-| 1,000 | ~1s | ~50-100s | ~100-200s | ~100-150s |
-| 10,000 | ~10s | ~8-17min | ~17-33min | ~17-25min |
+Cost grows with the number of texts and their length. For large tables, run
+`regex` everywhere and keep the NER methods for the columns that need them.
 
 ### Model loading
 

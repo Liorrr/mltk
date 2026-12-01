@@ -236,12 +236,12 @@ assert_no_multivariate_drift(
 | Financial model (regulatory) | PSI (industry standard) |
 | Multi-feature correlation check | **MMD** |
 | Embedding drift (NLP/CV) | **MMD** |
-| Quick CI gate (< 100ms) | KS (faster) |
+| Quick CI gate | KS (no kernel matrix to build) |
 | Production monitoring (many features) | **MMD** |
 
 ### Performance
 
-- ~2-4 seconds for 500 samples, 200 permutations
+- Cost grows with the subsample size and the number of permutations
 - O(n^2) in sample count (kernel matrix computation)
 - Subsampling keeps runtime bounded regardless of dataset
 - Fixed seed (`rng = default_rng(42)`) for CI determinism

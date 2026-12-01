@@ -5,8 +5,8 @@ Memory behavior
 The Rust extension accepts Python lists (``list[float]``), which PyO3 copies
 into a Rust ``Vec<f64>``.  For the three hot-path functions (``ks_test``,
 ``psi``, ``cosine_similarity``), this copy means peak memory is roughly
-**2x the array size** while the Rust function runs.  For small arrays
-(< 10 000 elements) the overhead is negligible.  For very large arrays
+**2x the array size** while the Rust function runs.  At 10 000 float64
+elements the copy is 80 KB.  For very large arrays
 (2M+ rows), callers who are memory-constrained should prefer the pure-numpy
 fallback (set ``RUST_AVAILABLE = False`` or uninstall the extension).
 
@@ -37,7 +37,7 @@ except ImportError:
 
 # ─── Size threshold for Rust vs numpy fallback ──────────────────────────────
 # Arrays larger than this are passed through Rust only when it is available.
-# Below this threshold the copy overhead is negligible (~80 KB for 10K f64).
+# At this threshold the copy is 80 KB (10K float64 values).
 _LARGE_ARRAY_THRESHOLD = 10_000
 
 

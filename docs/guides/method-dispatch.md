@@ -53,7 +53,7 @@ overlap ratio. Fast, deterministic, no dependencies.
 
 | Property | Value |
 |----------|-------|
-| Speed | Instant (~0.01ms) |
+| Cost per pair | Token-set comparison in Python; no model |
 | Dependencies | None (built-in) |
 | Catches synonyms | :x: No |
 | Catches paraphrases | :x: No |
@@ -83,7 +83,7 @@ accuracy for semantic equivalence.
 
 | Property | Value |
 |----------|-------|
-| Speed | ~14ms per pair (CPU, after model load) |
+| Cost per pair | Batched embedding; the model loads on first use |
 | Dependencies | `sentence-transformers` |
 | Catches synonyms | :white_check_mark: Yes |
 | Catches paraphrases | :white_check_mark: Yes |
@@ -114,7 +114,7 @@ contradictions that embedding similarity misses entirely.
 
 | Property | Value |
 |----------|-------|
-| Speed | ~500ms per pair (CPU) |
+| Cost per pair | Cross-encoder NLI passes; the model loads on first use |
 | Dependencies | `sentence-transformers` (same package as embedding) |
 | Catches synonyms | :white_check_mark: Yes |
 | Catches paraphrases | :white_check_mark: Yes |
@@ -155,7 +155,7 @@ assertion's `on_error` policy rather than scored. Rescale a
 
 | Property | Value |
 |----------|-------|
-| Speed | ~2-5s per pair (API-dependent) |
+| Cost per pair | One call to your judge function |
 | Dependencies | None from mltk (you provide the function) |
 | Catches synonyms | :white_check_mark: Yes |
 | Catches paraphrases | :white_check_mark: Yes |
@@ -618,10 +618,11 @@ need contradiction detection.
 
 ### Do I need a GPU?
 
-No. All methods work on CPU. The `embedding` method with
-`all-mpnet-base-v2` is fast enough for CI/CD on CPU. The
-`nli` method is slower on CPU (~500ms per pair) but still
-practical for test suites under 100 pairs.
+No. All methods work on CPU. The `embedding` and `nli`
+methods load a model on first use; `nli` then runs the
+cross-encoder for every pair, so it costs more than
+`embedding` on large sets. No timings are published yet,
+so time both on your own test set.
 
 ### Can I use a different embedding model?
 

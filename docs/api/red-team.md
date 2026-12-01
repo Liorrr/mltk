@@ -891,8 +891,7 @@ mltk security-scan myapp.llm:chat_fn \
   assertion in CI, with `TestResult` semantics.
 - **Deterministic base mode** with zero extra dependencies, safe to run
   offline in CI.
-- **OWASP LLM mapping**: LLM01, LLM02, LLM06, LLM07.
-- **Version comparison** between model releases.
+- **OWASP LLM mapping**: LLM01, LLM02, LLM06, LLM07 and LLM09.
 
 ---
 

@@ -79,8 +79,8 @@ as the default because:
    runner, any Docker image. No GPU, no model download.
 2. **Deterministic.** Same inputs always produce the same
    score. No model loading variance.
-3. **Fast.** Instant computation. No 14ms-per-pair
-   embedding overhead, no 500ms-per-pair NLI overhead.
+3. **Fast.** No model to load and no model call per
+   pair, unlike the embedding and entailment methods.
 4. **Sufficient for most CI gates.** Token F1 catches
    gross behavioral changes. Teams that need semantic
    depth upgrade to `"embedding"` or `"entailment"`.
@@ -728,14 +728,14 @@ For a deep dive on each method, see the
 | `"label_match"` | yes | yes | yes | -- |
 | `"nli"` | -- | -- | -- | yes |
 
-| Method | What it does | Speed | Catches |
+| Method | What it does | Cost per pair | Catches |
 |--------|-------------|-------|---------|
-| `"token_f1"` | Token-level F1 overlap | instant | Keyword matches |
-| `"embedding"` | Cosine similarity via sentence-transformers | ~14ms/pair | Synonyms, paraphrases |
-| `"entailment"` | Bidirectional NLI entailment | ~500ms/pair | Contradictions |
-| `"judge"` | Your custom LLM-as-Judge function | ~2-5s/pair | Nuance, subjective quality |
-| `"auto"` | Cosine first, NLI for ambiguous zone | varies | Auto-selects |
-| `"label_match"` | Exact string match after normalization | instant | Classification tasks |
+| `"token_f1"` | Token-level F1 overlap | Token comparison; no model | Keyword matches |
+| `"embedding"` | Cosine similarity via sentence-transformers | Batched embedding; model loads on first use | Synonyms, paraphrases |
+| `"entailment"` | Bidirectional NLI entailment | Two NLI passes (one per direction) | Contradictions |
+| `"judge"` | Your custom LLM-as-Judge function | One call to your judge function | Nuance, subjective quality |
+| `"auto"` | Cosine first, NLI for ambiguous zone | Embedding, plus NLI in the ambiguous zone | Auto-selects |
+| `"label_match"` | Exact string match after normalization | String comparison; no model | Classification tasks |
 
 ### `token_f1`
 
@@ -1254,17 +1254,17 @@ shows human-curated test cases catch more bugs.
 ### Which equivalence method should I start with?
 
 Start with `"token_f1"` (the default). It is zero-dep,
-instant, and sufficient for most CI gates. Upgrade to
+needs no model, and is sufficient for most CI gates. Upgrade to
 `"embedding"` when you need synonym/paraphrase detection.
 Use `"entailment"` for safety-critical applications
 where contradictions matter.
 
 ### Do I need a GPU?
 
-No. All methods work on CPU. Embedding comparison takes
-~14ms per pair. Entailment takes ~500ms per pair. Both
-are fast enough for CI/CD with typical test sizes
-(10-50 pairs).
+No. All methods work on CPU. Embedding and entailment
+load a model on first use; entailment then runs two NLI
+passes per pair. No timings are published yet, so time
+them on your own test set.
 
 ### What if my model is non-deterministic by design?
 
