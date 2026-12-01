@@ -266,11 +266,17 @@ def test_data_quality():
             print(f"Test definition file not found: {yaml_path}")  # noqa: T201
             raise typer.Exit(1)
 
-        import yaml as _yaml
+        # pyyaml is optional: without it the loader reads JSON suites.
+        try:
+            import yaml as _yaml
+
+            yaml_errors: tuple[type[Exception], ...] = (_yaml.YAMLError,)
+        except ImportError:
+            yaml_errors = ()
 
         try:
             suite = load_test_suite(str(p))
-        except (ValueError, KeyError, _yaml.YAMLError) as exc:
+        except (ValueError, KeyError, *yaml_errors) as exc:
             # The loader refuses unknown keys and invalid values; an
             # unset env:VAR reference raises KeyError, and a file that is
             # not valid YAML raises YAMLError.

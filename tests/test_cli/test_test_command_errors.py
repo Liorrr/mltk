@@ -83,3 +83,28 @@ def test_invalid_yaml_is_one_line_error(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "Traceback" not in output
     assert "Invalid test suite" in output
+
+
+def test_json_suite_runs_without_pyyaml(tmp_path: Path) -> None:
+    # pyyaml is optional; the loader reads JSON suites without it, and the
+    # command must not import it unconditionally.
+    import json
+
+    data = tmp_path / "data.csv"
+    data.write_text("a\n1\n2\n", encoding="utf-8")
+    suite = tmp_path / "suite.json"
+    suite.write_text(json.dumps({
+        "data_source": data.as_posix(),
+        "tests": [{"assertion": "no_nulls", "params": {"columns": ["a"]}}],
+    }), encoding="utf-8")
+    code = (
+        "import sys; sys.modules['yaml'] = None; "
+        f"sys.argv = ['mltk', 'test', {str(suite)!r}]; "
+        "from mltk.cli.app import main; main()"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True, text=True, timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1/1 passed" in result.stdout
