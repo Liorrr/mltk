@@ -1,0 +1,106 @@
+name: Benchmarks
+
+# Benchmarks the RELEASED wheel from PyPI (never the checkout's src/) and uploads
+# the results JSON as an artifact. Informational only: it is not a required check
+# and scripts/preflight.py gates on the CI workflow alone.
+on:
+  pull_request:
+    paths:
+      - "benchmarks/**"
+      - ".github/workflows/bench.yml"
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version that has a v<version> tag here and a wheel on PyPI (default: the newest v* tag)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    # A tag push can start before release.yml has published the wheel; the
+    # install step waits for PyPI for up to an hour.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tags, for the release commit
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve the release under test
+        id: release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            version="${GITHUB_REF_NAME#v}"
+          elif [ -n "$INPUT_VERSION" ]; then
+            version="$INPUT_VERSION"
+          else
+            version="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+            version="${version#v}"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Not a release version: '$version'" >&2
+            exit 1
+          fi
+          sha="$(git rev-parse "v${version}^{commit}")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Benchmarking mlspec $version (release commit $sha)"
+
+      - name: Install the released wheel in a clean venv
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          python -m venv "$RUNNER_TEMP/bench-venv"
+          py="$RUNNER_TEMP/bench-venv/bin/python"
+          "$py" -m pip install --quiet --upgrade pip
+          for attempt in $(seq 1 60); do
+            if "$py" -m pip install --quiet --only-binary mlspec \
+                "mlspec[scipy,sklearn]==$VERSION"; then
+              break
+            fi
+            if [ "$attempt" = 60 ]; then
+              echo "mlspec $VERSION is not installable from PyPI" >&2
+              exit 1
+            fi
+            echo "mlspec $VERSION not on PyPI yet (attempt $attempt); retrying in 60s"
+            sleep 60
+          done
+          "$py" -m pip list --format=freeze | grep -Ei '^(mlspec|numpy|scipy|pandas|scikit-learn)=='
+
+      - name: Run the benchmarks
+        id: run
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          MLTK_BENCH_HARNESS_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          py="$RUNNER_TEMP/bench-venv/bin/python"
+          # Run outside the checkout, isolated, so only the installed wheel is importable.
+          cd "$RUNNER_TEMP"
+          platform="$("$py" -I -c "import platform; print(f'{platform.system()}-{platform.machine()}'.lower())")"
+          out="$RUNNER_TEMP/results/$(date -u +%F)-${VERSION}-${platform}.json"
+          for script in bench_drift bench_pii bench_assertions; do
+            "$py" -I "$GITHUB_WORKSPACE/benchmarks/${script}.py" \
+              --expect-version "$VERSION" --release-sha "$RELEASE_SHA" --out "$out"
+          done
+          echo "file=$out" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-results-${{ steps.release.outputs.version }}
+          path: ${{ steps.run.outputs.file }}
+          if-no-files-found: error

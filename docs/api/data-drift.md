@@ -113,7 +113,9 @@ def test_categorical_feature_stable():
 
 ### Performance
 
-KS test and PSI have an optional **Rust backend** via `mltk._rust`, used automatically when the Rust extension is installed. Without it, mltk falls back to scipy/numpy. No timings are published yet.
+KS test and PSI have an optional **Rust backend** via `mltk._rust`, used automatically when the Rust extension is installed. Without it, mltk falls back to scipy/numpy.
+
+In a [recorded run](https://github.com/Liorrr/mltk/blob/master/benchmarks/results/2026-12-01-0.18.0-linux-x86_64.json) of the 0.18.0 wheel (2026-12-01, a GitHub-hosted Linux x86_64 runner, 10,000 to 1,000,000 values), the fallback took 2.4 to 5.8 times as long as Rust (median) for the KS test and 2.1 to 2.4 times as long for PSI on numpy arrays; on Python lists, 4.1 to 8.0 and 4.8 to 5.6 times as long. Both engines convert numpy arrays to Python lists before computing. PSI computed by numpy without that conversion (not a shipped path) took 0.8 to 1.0 times as long as the Rust path.
 
 ### Edge Cases
 

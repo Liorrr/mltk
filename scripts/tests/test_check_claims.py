@@ -868,3 +868,68 @@ def test_repo_scan_lists_tracked_files_in_scope():
 def test_real_repository_is_clean():
     findings = check_claims.scan_repo(check_claims.ROOT)
     assert findings == [], "\n" + "\n".join(map(str, findings))
+
+
+# ---------------------------------------------------------------------------
+# Measured-ratio speed claims ("N times as long", "less time than")
+# ---------------------------------------------------------------------------
+
+# The restated Rust lines, verbatim apart from the link (README is wrapped).
+RATIO_CLAIMS = [
+    ("README.md",
+     "For the KS test, PSI, KL and JS divergence, Wasserstein distance and cosine\n"
+     "similarity, the fallback took 2.9 to 8.0 times as long as Rust (median) with\n"
+     "Python-list inputs and 1.6 to 5.8 times as long with numpy arrays. The PII\n"
+     "scan's fallback took 0.6 to 5.2 times as long as Rust, with identical matches;\n"
+     "it took less time than Rust only on 10,000 characters with six patterns.{link}\n"),
+    ("docs/api/data-drift.md",
+     "The fallback took 2.4 to 5.8 times as long as Rust (median) for the KS test and "
+     "2.1 to 2.4 times as long for PSI on numpy arrays. PSI computed by numpy without "
+     "that conversion took 0.8 to 1.0 times as long as the Rust path.{link}\n"),
+    ("docs/guides/devops-guide.md",
+     "The fallback took 1.6 to 8.0 times as long as Rust (median) for the drift and "
+     "similarity statistics, and 0.6 to 5.2 times as long for the PII scan (it took "
+     "less time than Rust only on 10,000 characters with six patterns).{link}\n"),
+]
+
+
+@pytest.mark.parametrize(("path", "template"), RATIO_CLAIMS)
+def test_measured_ratio_without_link_fails(path, template, tmp_path):
+    findings = scan(template.format(link=""), tmp_path, path)
+    assert findings
+    assert {finding.rule for finding in findings} == {SPEED}
+
+
+@pytest.mark.parametrize(("path", "template"), RATIO_CLAIMS)
+def test_measured_ratio_with_results_link_passes(path, template, tmp_path):
+    make_results(tmp_path)
+    assert scan(template.format(link=f" [Run]({RESULTS_URL})."), tmp_path, path) == []
+
+
+@pytest.mark.parametrize("text", [
+    "The Rust path is 3 times as fast on lists.\n",
+    "Numpy took 0.8 times as long.\n",
+    "The fallback spends less time than Rust on small inputs.\n",
+    "It needs more time than the budget allows on 1M rows.\n",
+])
+def test_ratio_shapes_fail_without_link(text, tmp_path):
+    assert rules_by_line(scan(text, tmp_path)) == {(1, SPEED)}
+
+
+@pytest.mark.parametrize(("path", "text"), [
+    # Counts of repetitions, verbatim from the docs and sources: not timings.
+    ("docs/api/s72-enhancements.md", "4. Repeat 200 times\n"),
+    ("docs/api/agentic-trace.md",
+     '    """Agent should not call the same tool more than 3 times in a row."""\n'),
+    ("docs/api/data-distribution.md",
+     "- **`duplicate_count` counts all copies**, not just extras. If user_id `2` appears "
+     "3 times, all 3 rows are counted as duplicates (using `keep=False`).\n"),
+    ("src/mltk/domains/llm/multi_agent.py",
+     "        >>> # Loop detected -- A->B repeats 4 times\n"),
+    ("docs/guides/developer-guide.md", "# Run 20 times and check stability\n"),
+    # "time" not followed by "than", and "as long as" without a ratio.
+    ("docs/api/example.md", "Give the reviewer more time to read the report.\n"),
+    ("docs/api/example.md", "Keep the trace as long as the run is open.\n"),
+])
+def test_ratio_look_alikes_pass(path, text, tmp_path):
+    assert scan(text, tmp_path, path) == []

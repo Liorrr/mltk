@@ -10,7 +10,8 @@ Scope (tracked files only, so local runs match CI):
 Rules:
   speed             "50x faster", "10-100x speedup", "faster than", "under a
                     second", "runs in 0 ms", "~14ms per pair", "from ~30s to
-                    <5s", and approximate timings in table cells ("~50ms").
+                    <5s", "took 2.9 to 8.0 times as long", "less time than",
+                    and approximate timings in table cells ("~50ms").
   competitive       "no other ... tool", "competitors", "first-mover", "the
                     only ... library that ...", "<tool> cannot/lacks/does not".
   comparison-table  a Markdown table that sets another tool beside mltk, has a
@@ -72,6 +73,10 @@ _SPEED_RULES = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?<![\w.])\d+(?:\.\d+)?\s*(?:[-–]\s*\d+(?:\.\d+)?\s*)?[x×]\s*"
     r"(?:faster|quicker|slower|speed-?ups?)\b",
     r"\b\d+(?:\.\d+)?\s+times\s+(?:faster|quicker|slower)\b",
+    # A measured ratio: "took 2.9 to 8.0 times as long as Rust". "Repeat 200 times"
+    # and "appears 5 times in a row" are counts, not timings.
+    r"\b\d+(?:\.\d+)?\s+times\s+as\s+(?:long|fast|quick|slow)\b",
+    r"\b(?:less|more)\s+time\s+than\b",
     r"\bspeed-?ups?\s+of\s+(?:up\s+to\s+)?~?\d",
     r"\b(?:faster|quicker|slower)\s+than\b",
     r"\bunder\s+a\s+second\b",
