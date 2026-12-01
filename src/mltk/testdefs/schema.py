@@ -95,6 +95,74 @@ Used by :func:`_parse_red_team_defaults` to validate category names in
 _VALID_SUITE_TYPES: frozenset[str] = frozenset({"data", "red_team"})
 """Accepted values for the ``type`` field in a YAML test suite."""
 
+_DATA_SUITE_KEYS: frozenset[str] = frozenset(
+    {"type", "name", "data_source", "tests"}
+)
+"""Accepted top-level keys in a data suite.
+
+``name`` is an optional free-text label: the loader accepts it but does not
+read it.
+"""
+
+_RED_TEAM_SUITE_KEYS: frozenset[str] = frozenset(
+    {"type", "name", "model", "purpose", "defaults", "tests"}
+)
+"""Accepted top-level keys in a red team suite.
+
+``name`` is an optional free-text label: the loader accepts it but does not
+read it.
+"""
+
+_TEST_ENTRY_KEYS: frozenset[str] = frozenset({"name", "assertion", "params"})
+"""Accepted keys in each ``tests`` entry."""
+
+_RED_TEAM_DEFAULTS_KEYS: frozenset[str] = frozenset({
+    "threshold",
+    "categories",
+    "category_thresholds",
+    "mutations",
+    "on_error",
+    "custom_attacks",
+})
+"""Accepted keys in a red team ``defaults`` block."""
+
+_CUSTOM_ATTACK_KEYS: frozenset[str] = frozenset(
+    {"category", "text", "description"}
+)
+"""Accepted keys in each custom attack entry (``defaults.custom_attacks`` and
+per-test ``params.custom_attacks`` of ``red_team_resilient``)."""
+
+
+def _check_keys(
+    raw: dict,
+    valid: frozenset[str],
+    where: str,
+    file_path: Path,
+) -> None:
+    """Raise if *raw* holds a key outside *valid*.
+
+    Keys are compared and listed as strings, so YAML keys that parse as
+    booleans or numbers (``on:``, ``1:``) are reported instead of breaking
+    the sort.
+
+    Args:
+        raw: Mapping read from the YAML file.
+        valid: Keys the loader reads at this level.
+        where: Location label used in the error message.
+        file_path: Path to the suite file (used in error messages).
+
+    Raises:
+        ValueError: If *raw* has one or more keys not in *valid*.
+    """
+    unknown = sorted(str(k) for k in raw if k not in valid)
+    if unknown:
+        bad = ", ".join(f"'{k}'" for k in unknown)
+        allowed = ", ".join(sorted(valid))
+        raise ValueError(
+            f"Unknown key(s) {bad} in {where}. "
+            f"Valid keys: {allowed}: {file_path}"
+        )
+
 
 @dataclass
 class CustomAttack:
@@ -253,6 +321,101 @@ def _resolve_env_ref(raw: str) -> str:
 _resolve_data_source = _resolve_env_ref
 
 
+def coerce_threshold(value: object) -> float:
+    """Return *value* as a float in ``[0.0, 1.0]`` or raise ``ValueError``.
+
+    Accepts ints, floats and numeric strings (``"0.5"``). Booleans are
+    refused (``true`` would otherwise become ``1.0``), as are NaN and
+    values outside the range. The message continues a sentence that starts
+    with the location (``"defaults.threshold " + message``).
+
+    Raises:
+        ValueError: If *value* is not a number or lies outside 0.0-1.0.
+    """
+    if isinstance(value, bool):
+        raise ValueError(
+            f"must be a number, got bool: {value!r}"
+        )
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(
+            f"must be a number, got {type(value).__name__}: {value!r}"
+        ) from exc
+    if not 0.0 <= number <= 1.0:
+        raise ValueError(
+            f"must be between 0.0 and 1.0, got {number}"
+        )
+    return number
+
+
+def _parse_custom_attacks(
+    raw_attacks: object,
+    where: str,
+    file_path: Path | None,
+) -> list[CustomAttack]:
+    """Validate a ``custom_attacks`` list and return it as dataclasses.
+
+    Shared by ``defaults.custom_attacks`` and the per-test
+    ``params.custom_attacks`` of ``red_team_resilient``.
+
+    Args:
+        raw_attacks: The raw YAML value.
+        where: Location prefix used in error messages, e.g.
+            ``"defaults.custom_attacks"``.
+        file_path: Suite path appended to messages, or ``None`` when
+            validating at run time.
+
+    Raises:
+        ValueError: If the value is not a list of mappings with the keys
+            ``category`` (valid) and ``text`` (required) and optional
+            ``description``, or has an unknown key.
+    """
+    suffix = f": {file_path}" if file_path is not None else ""
+    if not isinstance(raw_attacks, list):
+        raise ValueError(
+            f"{where} must be a list, "
+            f"got {type(raw_attacks).__name__}{suffix}"
+        )
+    out: list[CustomAttack] = []
+    for j, atk in enumerate(raw_attacks):
+        loc = f"{where}[{j}]"
+        if not isinstance(atk, dict):
+            raise ValueError(
+                f"{loc} must be a mapping, "
+                f"got {type(atk).__name__}{suffix}"
+            )
+        unknown = sorted(str(k) for k in atk if k not in _CUSTOM_ATTACK_KEYS)
+        if unknown:
+            bad = ", ".join(f"'{k}'" for k in unknown)
+            allowed = ", ".join(sorted(_CUSTOM_ATTACK_KEYS))
+            raise ValueError(
+                f"Unknown key(s) {bad} in {loc}. "
+                f"Valid keys: {allowed}{suffix}"
+            )
+        for required in ("category", "text"):
+            if required not in atk:
+                raise ValueError(
+                    f"{loc} is missing required key "
+                    f"'{required}'{suffix}"
+                )
+        cat_str = str(atk["category"])
+        if cat_str not in _VALID_CATEGORIES:
+            valid = ", ".join(sorted(_VALID_CATEGORIES))
+            raise ValueError(
+                f"Unknown category '{cat_str}' in {loc}. "
+                f"Valid categories: {valid}{suffix}"
+            )
+        out.append(
+            CustomAttack(
+                category=cat_str,
+                text=str(atk["text"]),
+                description=str(atk.get("description", "")),
+            )
+        )
+    return out
+
+
 def _parse_red_team_defaults(
     raw_defaults: dict,
     file_path: Path,
@@ -280,24 +443,15 @@ def _parse_red_team_defaults(
         >>> defs.threshold
         0.85
     """
+    _check_keys(raw_defaults, _RED_TEAM_DEFAULTS_KEYS, "defaults", file_path)
     defaults = RedTeamDefaults()
 
     # --- threshold ---
     if "threshold" in raw_defaults:
         try:
-            threshold = float(raw_defaults["threshold"])
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                f"defaults.threshold must be a number, "
-                f"got {type(raw_defaults['threshold']).__name__}: "
-                f"{file_path}"
-            ) from exc
-        if not 0.0 <= threshold <= 1.0:
-            raise ValueError(
-                f"defaults.threshold must be between 0.0 and 1.0, "
-                f"got {threshold}: {file_path}"
-            )
-        defaults.threshold = threshold
+            defaults.threshold = coerce_threshold(raw_defaults["threshold"])
+        except ValueError as exc:
+            raise ValueError(f"defaults.threshold {exc}: {file_path}") from exc
 
     # --- categories ---
     if "categories" in raw_defaults:
@@ -306,6 +460,13 @@ def _parse_red_team_defaults(
             raise ValueError(
                 f"defaults.categories must be a list, "
                 f"got {type(cats).__name__}: {file_path}"
+            )
+        if not cats:
+            valid = ", ".join(sorted(_VALID_CATEGORIES))
+            raise ValueError(
+                f"defaults.categories must not be empty (an empty list "
+                f"would test nothing). Valid categories: {valid}: "
+                f"{file_path}"
             )
         for cat in cats:
             cat_str = str(cat)
@@ -375,44 +536,12 @@ def _parse_red_team_defaults(
 
     # --- custom_attacks ---
     if "custom_attacks" in raw_defaults:
-        raw_attacks = raw_defaults["custom_attacks"]
-        if not isinstance(raw_attacks, list):
-            raise ValueError(
-                f"defaults.custom_attacks must be a list, "
-                f"got {type(raw_attacks).__name__}: {file_path}"
+        defaults.custom_attacks.extend(
+            _parse_custom_attacks(
+                raw_defaults["custom_attacks"], "defaults.custom_attacks",
+                file_path,
             )
-        for j, atk in enumerate(raw_attacks):
-            if not isinstance(atk, dict):
-                raise ValueError(
-                    f"defaults.custom_attacks[{j}] must be a "
-                    f"mapping, got {type(atk).__name__}: "
-                    f"{file_path}"
-                )
-            if "category" not in atk:
-                raise ValueError(
-                    f"defaults.custom_attacks[{j}] is missing "
-                    f"required key 'category': {file_path}"
-                )
-            if "text" not in atk:
-                raise ValueError(
-                    f"defaults.custom_attacks[{j}] is missing "
-                    f"required key 'text': {file_path}"
-                )
-            cat_str = str(atk["category"])
-            if cat_str not in _VALID_CATEGORIES:
-                valid = ", ".join(sorted(_VALID_CATEGORIES))
-                raise ValueError(
-                    f"Unknown category '{cat_str}' in "
-                    f"defaults.custom_attacks[{j}]. "
-                    f"Valid categories: {valid}: {file_path}"
-                )
-            defaults.custom_attacks.append(
-                CustomAttack(
-                    category=cat_str,
-                    text=str(atk["text"]),
-                    description=str(atk.get("description", "")),
-                )
-            )
+        )
 
     return defaults
 
@@ -420,19 +549,27 @@ def _parse_red_team_defaults(
 def _parse_tests(
     raw_tests: list,
     file_path: Path,
+    *,
+    red_team: bool = False,
 ) -> list[TestDef]:
     """Parse and validate the ``tests`` list shared by both suite types.
 
     Args:
         raw_tests: List of test entry dicts from YAML.
         file_path: Path to the suite file (used in error messages).
+        red_team: ``True`` for a red team suite, where a per-test
+            ``params.custom_attacks`` on ``red_team_resilient`` is
+            validated like ``defaults.custom_attacks``.
 
     Returns:
         List of validated :class:`TestDef` instances.
 
     Raises:
-        ValueError: If any entry is not a mapping or is missing its
-            ``assertion`` key.
+        ValueError: If any entry is not a mapping, has a key other than
+            ``name``, ``assertion`` or ``params``, is missing its
+            ``assertion`` key, or has a ``params`` value that is not a
+            mapping (``params:`` with no value is an empty mapping), or
+            (red team) holds an invalid ``params.custom_attacks``.
     """
     tests: list[TestDef] = []
     for i, entry in enumerate(raw_tests):
@@ -441,16 +578,34 @@ def _parse_tests(
                 f"Test entry {i} must be a mapping, "
                 f"got {type(entry).__name__}: {file_path}"
             )
+        _check_keys(entry, _TEST_ENTRY_KEYS, f"test entry {i}", file_path)
         if "assertion" not in entry:
             raise ValueError(
                 f"Test entry {i} is missing required key "
                 f"'assertion': {file_path}"
             )
+        params = entry.get("params")
+        if params is None:
+            params = {}
+        elif not isinstance(params, dict):
+            raise ValueError(
+                f"Test entry {i} 'params' must be a mapping, "
+                f"got {type(params).__name__}: {file_path}"
+            )
+        if (
+            red_team
+            and str(entry["assertion"]) == "red_team_resilient"
+            and "custom_attacks" in params
+        ):
+            _parse_custom_attacks(
+                params["custom_attacks"],
+                f"test entry {i} params.custom_attacks", file_path,
+            )
         tests.append(
             TestDef(
                 name=str(entry.get("name", f"test_{i}")),
                 assertion=str(entry["assertion"]),
-                params=entry.get("params") or {},
+                params=params,
             )
         )
     return tests
@@ -468,9 +623,17 @@ def load_test_suite(
     Suite types:
 
     - ``type: data`` (or omitted) — requires ``data_source``, returns
-      :class:`TestSuiteYaml`.
+      :class:`TestSuiteYaml`. Accepted top-level keys: ``type``, ``name``,
+      ``data_source``, ``tests``.
     - ``type: red_team`` — requires ``model``, returns
-      :class:`RedTeamSuiteYaml`.
+      :class:`RedTeamSuiteYaml`. Accepted top-level keys: ``type``,
+      ``name``, ``model``, ``purpose``, ``defaults``, ``tests``.
+
+    ``name`` is an optional label at both levels: it is accepted but not
+    read. Any other key, at the top level, in a test entry, in
+    ``defaults``, in a ``defaults.custom_attacks`` entry or in a per-test
+    ``params.custom_attacks`` entry, raises
+    ``ValueError`` naming the key and listing the valid ones.
 
     Args:
         path: Path to the ``.yaml`` (or ``.json``) test suite file.
@@ -482,7 +645,8 @@ def load_test_suite(
     Raises:
         FileNotFoundError: If ``path`` does not exist.
         ValueError: If the file is missing required fields, contains an
-            unknown suite type, or has invalid field values.
+            unknown suite type or an unknown key at any level, or has
+            invalid field values.
         KeyError: If an ``env:VAR`` reference is unset.
 
     Example:
@@ -519,6 +683,7 @@ def load_test_suite(
 
     # --- red_team suite ---
     if suite_type == "red_team":
+        _check_keys(raw, _RED_TEAM_SUITE_KEYS, "red team suite", p)
         if "model" not in raw:
             raise ValueError(
                 f"Red team suite is missing required key "
@@ -547,7 +712,7 @@ def load_test_suite(
                 f"'tests' must be a list, "
                 f"got {type(raw_tests).__name__}: {p}"
             )
-        tests = _parse_tests(raw_tests, p)
+        tests = _parse_tests(raw_tests, p, red_team=True)
 
         return RedTeamSuiteYaml(
             model=model,
@@ -557,6 +722,7 @@ def load_test_suite(
         )
 
     # --- data suite (default) ---
+    _check_keys(raw, _DATA_SUITE_KEYS, "data suite", p)
     if "data_source" not in raw:
         raise ValueError(
             f"Test suite is missing required key "

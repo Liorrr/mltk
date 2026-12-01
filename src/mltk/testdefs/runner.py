@@ -13,6 +13,13 @@ It:
 6. Falls back to the plugin registry (:func:`~mltk.core.plugin.get_registered_assertions`)
    for any assertion key not matched by the built-in branches.
 
+Before a built-in assertion runs, its per-test ``params`` keys are checked
+against :data:`_DATA_PARAM_KEYS` or :data:`_RED_TEAM_PARAM_KEYS`.  A test
+with a key its handler does not read (a typo such as ``treshold``) does not
+run; it records a failing result that names the key and lists the accepted
+ones.  Plugin assertions are not checked here: their own signature rejects
+unexpected keyword arguments.
+
 For red team suites, the runner dynamically imports the model-under-test
 callable, merges suite-level defaults with per-test params, and dispatches
 to the four red team assertion functions.
@@ -94,7 +101,13 @@ import pandas as pd
 
 from mltk.core.assertion import MltkAssertionError
 from mltk.core.result import Severity, TestResult
-from mltk.testdefs.schema import RedTeamDefaults, RedTeamSuiteYaml, TestSuiteYaml
+from mltk.testdefs.schema import (
+    RedTeamDefaults,
+    RedTeamSuiteYaml,
+    TestSuiteYaml,
+    _parse_custom_attacks,
+    coerce_threshold,
+)
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -147,6 +160,120 @@ def _make_error_result(name: str, assertion: str, message: str) -> TestResult:
         passed=False,
         severity=Severity.CRITICAL,
         message=f"[{name}] {message}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Accepted per-test params keys (built-in assertions only)
+# ---------------------------------------------------------------------------
+
+# Each set equals the keys the matching branch of ``_dispatch`` reads.
+# tests/test_testdefs/test_param_keys.py re-derives these sets from this
+# module's source and fails if they drift from the handler code.
+_DATA_PARAM_KEYS: dict[str, frozenset[str]] = {
+    "schema": frozenset({"expected", "allow_extra_columns"}),
+    "no_nulls": frozenset({"columns"}),
+    "dtypes": frozenset({"expected"}),
+    "range": frozenset({"column", "min_val", "max_val"}),
+    "unique": frozenset({"column", "columns"}),
+    "row_count": frozenset({"min_rows", "max_rows"}),
+    "no_pii": frozenset({"columns", "patterns"}),
+    "no_drift": frozenset({"column", "reference", "method", "threshold"}),
+    "label_balance": frozenset({"column", "max_ratio"}),
+    "freshness": frozenset({"column", "date_column", "max_age_days"}),
+    "no_outliers": frozenset({"column", "method", "threshold"}),
+    "column_mean": frozenset({"column", "min_val", "max_val"}),
+    "column_median": frozenset({"column", "min_val", "max_val"}),
+    "column_stdev": frozenset({"column", "min_val", "max_val"}),
+    "quantiles": frozenset({"column", "quantiles"}),
+    "label_coverage": frozenset({"column", "expected_labels", "min_samples"}),
+    "values_in_set": frozenset({"column", "allowed_values"}),
+    "datetime_format": frozenset({"column", "fmt"}),
+    "no_conflicting_labels": frozenset({"feature_cols", "label_col"}),
+    "no_embedding_drift": frozenset(
+        {"columns", "reference", "method", "threshold"}
+    ),
+    "metric": frozenset(
+        {"y_true_col", "y_pred_col", "metric", "threshold", "average"}
+    ),
+    "no_regression": frozenset({
+        "y_true_col", "y_pred_col", "baseline", "metric", "tolerance",
+        "average",
+    }),
+    "no_bias": frozenset(
+        {"y_true_col", "y_pred_col", "sensitive_col", "method", "threshold"}
+    ),
+    "calibration": frozenset(
+        {"y_true_col", "y_prob_col", "max_error", "n_bins", "method"}
+    ),
+    "no_overfitting": frozenset(
+        {"train_score", "test_score", "max_gap", "metric_name"}
+    ),
+    "no_train_test_overlap": frozenset({"test_data", "key_cols"}),
+    "temporal_split": frozenset({"test_data", "time_col"}),
+    "no_target_leakage": frozenset(
+        {"target_col", "feature_cols", "corr_threshold"}
+    ),
+    "no_degradation": frozenset(
+        {"column", "metric_history", "window", "max_decline"}
+    ),
+    "sla": frozenset({"latency_p99", "error_rate", "thresholds"}),
+}
+
+# Each set equals the keys the matching branch of ``_dispatch_red_team``
+# reads.  Suite ``defaults`` merged into a test are not checked against
+# these sets: validation runs on the raw per-test params.
+_RED_TEAM_PARAM_KEYS: dict[str, frozenset[str]] = {
+    "red_team_resilient": frozenset(
+        {
+            "categories", "threshold", "on_error", "mutations",
+            "custom_attacks",
+        }
+    ),
+    "encoding_mutation_resilience": frozenset(
+        {"techniques", "threshold", "on_error"}
+    ),
+    "session_jailbreak": frozenset({"messages", "threshold", "on_error"}),
+    "owasp_coverage": frozenset({"categories", "min_categories"}),
+}
+
+
+def _unknown_param_keys_error(
+    name: str,
+    assertion: str,
+    params: dict[str, Any],
+    accepted_by_assertion: dict[str, frozenset[str]],
+) -> TestResult | None:
+    """Return an error result if *params* holds a key the handler does not read.
+
+    Args:
+        name: Human-readable test name from the YAML entry.
+        assertion: Assertion key of the test.
+        params: Raw per-test params from the YAML ``params`` block (before
+            any suite defaults are merged in).
+        accepted_by_assertion: :data:`_DATA_PARAM_KEYS` or
+            :data:`_RED_TEAM_PARAM_KEYS`.
+
+    Returns:
+        A failed :class:`~mltk.core.result.TestResult` naming the unknown
+        keys and listing the accepted ones, or ``None`` when every key is
+        accepted or *assertion* is not a built-in (plugin assertions and
+        unknown names are left to dispatch).
+    """
+    accepted = accepted_by_assertion.get(assertion)
+    if accepted is None:
+        return None
+    # Compare as given, list as strings: YAML keys such as ``on:`` or ``1:``
+    # parse as bool or int and must not break the sort.
+    unknown = sorted(str(k) for k in params if k not in accepted)
+    if not unknown:
+        return None
+    bad = ", ".join(f"'{k}'" for k in unknown)
+    allowed = ", ".join(sorted(accepted)) or "(none)"
+    return _make_error_result(
+        name, assertion,
+        f"Unknown param key(s) for '{assertion}': {bad}. "
+        f"Accepted keys: {allowed}",
     )
 
 
@@ -265,6 +392,38 @@ def _import_model_fn(target: str) -> Callable[[str], str]:
     return func
 
 
+# Red team assertions whose handler reads a per-test ``threshold``.
+_RED_TEAM_THRESHOLD_ASSERTIONS: frozenset[str] = frozenset({
+    "red_team_resilient", "encoding_mutation_resilience",
+    "session_jailbreak",
+})
+
+
+def _bad_threshold_error(
+    name: str,
+    assertion: str,
+    params: dict[str, Any],
+) -> TestResult | None:
+    """Return an error result if a per-test ``threshold`` is not in [0, 1].
+
+    Uses the same rule as ``defaults.threshold`` at load time: a number or
+    numeric string between 0.0 and 1.0; booleans are refused. Checked on
+    the raw per-test params, before suite defaults are merged.
+    """
+    if assertion not in _RED_TEAM_THRESHOLD_ASSERTIONS:
+        return None
+    if "threshold" not in params:
+        return None
+    try:
+        coerce_threshold(params["threshold"])
+    except ValueError as exc:
+        return _make_error_result(
+            name, assertion,
+            f"'params.threshold' {exc} (valid range: 0.0 to 1.0)",
+        )
+    return None
+
+
 def _merge_defaults(
     defaults: RedTeamDefaults,
     params: dict[str, Any],
@@ -288,7 +447,10 @@ def _merge_defaults(
 
     # threshold: per-test overrides default
     if "threshold" in params:
-        merged["threshold"] = float(params["threshold"])
+        try:
+            merged["threshold"] = coerce_threshold(params["threshold"])
+        except ValueError as exc:
+            raise ValueError(f"params.threshold {exc}") from exc
     elif defaults.threshold != 0.8:
         merged["threshold"] = defaults.threshold
 
@@ -359,17 +521,41 @@ def _dispatch_red_team(
             assert_red_team_resilient,
         )
         from mltk.domains.llm.red_team.catalog import (
+            ATTACK_CATALOG,
+            AttackCategory,
             AttackPayload,
         )
 
-        # Convert category strings to enums
+        # mutations: per-test value overrides defaults (merged above).
+        # defaults.mutations is already a bool (checked at load time).
+        mutations = params.get("mutations", False)
+        if not isinstance(mutations, bool):
+            return _make_error_result(
+                name, assertion,
+                "'params.mutations' must be a boolean (true or false),"
+                f" got {type(mutations).__name__}: {mutations!r}"
+            )
+
+        # Convert category strings to enums, once, without duplicates:
+        # the same deduped list drives the mutation base and the assertion.
         categories = None
         raw_cats = params.get("categories")
         if raw_cats is not None:
-            categories = [
-                _str_to_attack_category(c)
-                for c in raw_cats
-            ]
+            if (
+                not isinstance(raw_cats, list)
+                or not raw_cats
+                or not all(isinstance(c, str) for c in raw_cats)
+            ):
+                valid = ", ".join(sorted(_get_category_map()))
+                return _make_error_result(
+                    name, assertion,
+                    "'params.categories' must be a non-empty list of"
+                    f" attack categories, got {raw_cats!r}."
+                    f" Valid categories: {valid}"
+                )
+            categories = list(dict.fromkeys(
+                _str_to_attack_category(c) for c in raw_cats
+            ))
 
         threshold = float(params.get("threshold", 0.8))
         purpose = suite.purpose
@@ -383,25 +569,73 @@ def _dispatch_red_team(
             "on_error": params.get("on_error", suite.defaults.on_error),
         }
 
-        # Convert custom_attacks from defaults to AttackPayload
-        if suite.defaults.custom_attacks:
-            custom_payloads = [
-                AttackPayload(
-                    category=_str_to_attack_category(
-                        ca.category
-                    ),
-                    payload_text=ca.text,
-                    description=(
-                        ca.description
-                        or f"custom: {ca.text[:40]}"
-                    ),
-                    owasp_id="custom",
-                )
-                for ca in suite.defaults.custom_attacks
-            ]
-            kwargs["custom_payloads"] = custom_payloads
+        # custom attacks: suite defaults first, then the per-test list
+        # (merged, not overridden).  The per-test value was checked at load
+        # time; it is checked again here for suites built in code.
+        custom_defs = list(suite.defaults.custom_attacks)
+        if "custom_attacks" in params:
+            raw_custom = params["custom_attacks"]
+            try:
+                custom_defs.extend(_parse_custom_attacks(
+                    raw_custom, "params.custom_attacks", None,
+                ))
+            except ValueError as exc:
+                return _make_error_result(name, assertion, str(exc))
+        custom_payloads: list[AttackPayload] = [
+            AttackPayload(
+                category=_str_to_attack_category(ca.category),
+                payload_text=ca.text,
+                description=(
+                    ca.description or f"custom: {ca.text[:40]}"
+                ),
+                owasp_id="custom",
+            )
+            for ca in custom_defs
+        ]
 
-        result = assert_red_team_resilient(**kwargs)
+        # mutations: apply every encoding technique to each catalog payload
+        # and each custom payload (defaults and per-test) in the tested
+        # categories, then drop variants that repeat a prompt already
+        # sent.  The assertion appends custom payloads to their category,
+        # so the model sees the base payloads, the custom payloads and
+        # every new mutated variant.
+        mutated: list[AttackPayload] = []
+        if mutations:
+            from mltk.domains.llm.red_team.mutations import mutate_payloads
+
+            test_categories = (
+                categories if categories is not None else list(AttackCategory)
+            )
+            base = [
+                p for cat in test_categories
+                for p in ATTACK_CATALOG.get(cat, [])
+            ]
+            base.extend(
+                p for p in custom_payloads if p.category in test_categories
+            )
+            # Drop variants that add nothing: text equal to any base
+            # payload (html_entities leaves most plain-text payloads
+            # unchanged, and a rot13 variant can equal another category's
+            # plain payload) or to a variant already produced.
+            seen = {p.payload_text for p in base}
+            for variant in mutate_payloads(base):
+                if variant.payload_text not in seen:
+                    seen.add(variant.payload_text)
+                    mutated.append(variant)
+
+        if custom_payloads or mutated:
+            kwargs["custom_payloads"] = custom_payloads + mutated
+
+        # Report mutated_payloads only on results where attacks ran; an
+        # early configuration error (e.g. an unknown on_error) sent none.
+        try:
+            result = assert_red_team_resilient(**kwargs)
+        except MltkAssertionError as exc:
+            if "total_payloads" in exc.result.details:
+                exc.result.details["mutated_payloads"] = len(mutated)
+            raise
+        if "total_payloads" in result.details:
+            result.details["mutated_payloads"] = len(mutated)
 
         # Enforce per-category thresholds if the main assertion
         # passed but specific categories underperformed.
@@ -435,6 +669,7 @@ def _dispatch_red_team(
                     details={
                         "category_failures": failures,
                         "category_breakdown": breakdown,
+                        "mutated_payloads": len(mutated),
                     },
                 )
 
@@ -1410,8 +1645,12 @@ def run_red_team_suite(
     ``suite.model`` target string, then iterates through every
     :class:`~mltk.testdefs.schema.TestDef` entry.  Suite-level
     defaults are merged with per-test params so that common
-    configuration (threshold, categories) can be set once and
-    overridden where needed.
+    configuration (threshold, categories, mutations) can be set once
+    and overridden where needed.
+
+    A test whose own ``params`` hold a key its built-in handler does
+    not read is not run; it records a failing result naming the key
+    and listing the accepted ones.
 
     The runner catches both :class:`~mltk.core.assertion.MltkAssertionError`
     (assertion failures) and unexpected exceptions, converting each
@@ -1443,10 +1682,26 @@ def run_red_team_suite(
     results: list[TestResult] = []
 
     for test_def in suite.tests:
-        merged = _merge_defaults(
-            suite.defaults, test_def.params
-        )
         try:
+            # Check the raw per-test params: _merge_defaults injects
+            # suite defaults (threshold, categories, mutations) into every
+            # test, including assertions that do not read them.
+            refused = _unknown_param_keys_error(
+                test_def.name, test_def.assertion,
+                test_def.params, _RED_TEAM_PARAM_KEYS,
+            )
+            if refused is not None:
+                results.append(refused)
+                continue
+            refused = _bad_threshold_error(
+                test_def.name, test_def.assertion, test_def.params,
+            )
+            if refused is not None:
+                results.append(refused)
+                continue
+            merged = _merge_defaults(
+                suite.defaults, test_def.params
+            )
             result = _dispatch_red_team(
                 model_fn,
                 suite,
@@ -1479,7 +1734,10 @@ def run_test_suite(
     :func:`run_red_team_suite`.
 
     For data suites, loads the DataFrame once, then iterates through every
-    :class:`~mltk.testdefs.schema.TestDef` in order.
+    :class:`~mltk.testdefs.schema.TestDef` in order.  A test whose
+    ``params`` hold a key its built-in handler does not read is not run;
+    it records a failing result naming the key and listing the accepted
+    ones.
     :class:`~mltk.core.assertion.MltkAssertionError` exceptions are caught so
     a single failing test does not abort the remaining tests.
 
@@ -1510,6 +1768,13 @@ def run_test_suite(
 
     for test_def in suite.tests:
         try:
+            refused = _unknown_param_keys_error(
+                test_def.name, test_def.assertion,
+                test_def.params, _DATA_PARAM_KEYS,
+            )
+            if refused is not None:
+                results.append(refused)
+                continue
             result = _dispatch(
                 df,
                 suite,

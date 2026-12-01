@@ -394,14 +394,16 @@ class TestCliTest:
             "tests:\n"
             "  - name: No nulls\n"
             "    assertion: no_nulls\n"
-            "    column: value\n"
+            "    params:\n"
+            "      columns: [value]\n"
         )
         yaml_path = tmp_path / "suite.yaml"
         yaml_path.write_text(yaml_content)
 
         suite = load_test_suite(str(yaml_path))
-        assert suite is not None
-        assert hasattr(suite, "tests") or hasattr(suite, "data_source")
+        assert suite.data_source == "data.csv"
+        assert suite.tests[0].assertion == "no_nulls"
+        assert suite.tests[0].params == {"columns": ["value"]}
 
 
 # ---------------------------------------------------------------------------

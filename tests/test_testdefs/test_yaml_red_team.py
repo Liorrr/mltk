@@ -2013,7 +2013,7 @@ tests: []
     def test_load_suite_with_data_source_and_model(
         self, tmp_path: Path,
     ) -> None:
-        """type field determines suite class, not data_source."""
+        """A red team suite refuses data_source instead of ignoring it."""
         p = _write_yaml(
             tmp_path / "both.yaml",
             """\
@@ -2023,9 +2023,8 @@ data_source: ignored.csv
 tests: []
 """,
         )
-        suite = load_test_suite(p)
-        assert isinstance(suite, RedTeamSuiteYaml)
-        assert suite.model == "m:f"
+        with pytest.raises(ValueError, match="'data_source'"):
+            load_test_suite(p)
 
     # E-6 ----------------------------------------------------------
     def test_red_team_suite_equality_and_copy(
