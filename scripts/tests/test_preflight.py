@@ -331,9 +331,20 @@ def test_ledger_failure_never_fails_an_opened_pr(monkeypatch, tmp_path, capsys, 
 def test_open_with_a_missing_ledger_directory_creates_nothing(monkeypatch, tmp_path, capsys):
     missing = tmp_path / "absent"
     monkeypatch.setenv("MLTK_LEDGER_DIR", str(missing))
-    opened_pr(monkeypatch, tmp_path, json.dumps({"number": 57, "url": "u"}))
-    assert "no row written" in capsys.readouterr().out
+    views = opened_pr(monkeypatch, tmp_path, json.dumps({"number": 57, "url": "u"}))
+    assert views == []  # a disabled ledger looks nothing up
+    captured = capsys.readouterr()
+    assert "no row written" in captured.out
+    assert "row not written" not in captured.err
     assert not missing.exists()
+
+
+def test_open_with_a_file_as_ledger_directory_writes_nothing(monkeypatch, tmp_path, capsys):
+    not_a_dir = tmp_path / "ledger.txt"
+    not_a_dir.write_text("", encoding="utf-8")
+    monkeypatch.setenv("MLTK_LEDGER_DIR", str(not_a_dir))
+    assert opened_pr(monkeypatch, tmp_path, "unused") == []
+    assert not_a_dir.read_text(encoding="utf-8") == ""
 
 
 def test_fork_origin_refuses_ready_and_open(monkeypatch, tmp_path):

@@ -291,6 +291,11 @@ def record_pr_open(evidence: dict[str, str]) -> None:
             raise RuntimeError("cannot load agent_ledger.py")
         ledger = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(ledger)
+        directory = ledger.ledger_dir()
+        if directory is None:
+            # A set but missing directory disables the ledger: nothing is looked up.
+            print("Ledger: MLTK_LEDGER_DIR is not an existing directory; no row written.")
+            return
         info = json.loads(capture([
             "gh", "pr", "view", evidence["branch"], "--repo", evidence["repository"],
             "--json", "number,url",
@@ -299,11 +304,8 @@ def record_pr_open(evidence: dict[str, str]) -> None:
             kind="pr_open", pr=int(info["number"]), sha=evidence["sha"],
             url=info.get("url"), source="preflight-open",
             note=f"branch CI {evidence['url']}",
-        ))
-        if written is None:
-            print("Ledger: MLTK_LEDGER_DIR is not an existing directory; no row written.")
-        else:
-            print(f"Ledger: pr_open row written to {written}")
+        ), directory)
+        print(f"Ledger: pr_open row written to {written}")
     except Exception as exc:  # noqa: BLE001 - the PR is open; never fail after that
         print(f"Ledger: row not written ({exc})", file=sys.stderr)
 

@@ -306,3 +306,28 @@ def test_repeated_fields_in_an_earlier_block_do_not_count():
     """Only the last block is the worker's own, so an echoed template is ignored."""
     assert check_worker.check(["docs/index.md"], ["docs/**"], [],
                               TEMPLATE + TEMPLATE + "\n" + REPORT) == []
+
+
+@pytest.mark.parametrize("extra", [
+    "  **Status:** blocked\n",
+    "\t**Status:** blocked\n",
+    "- **Status:** blocked\n",
+    "See also **Status:** blocked\n",
+])
+def test_any_second_status_label_fails(extra):
+    problems = check_worker.check(["docs/index.md"], ["docs/**"], [], REPORT + extra)
+    assert "report block repeats **Status:**" in problems, problems
+
+
+@pytest.mark.parametrize("report", [
+    REPORT.replace("**Status:** done", "  **Status:** done", 1),
+    REPORT.replace("**Notes:** none", "- **Notes:** none", 1),
+])
+def test_indented_or_listed_labels_are_read(report):
+    assert check_worker.check(["docs/index.md"], ["docs/**"], [], report) == []
+
+
+def test_indented_status_value_is_still_checked():
+    report = REPORT.replace("**Status:** done", "  **Status:** partial", 1)
+    problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
+    assert problems == ["worker reported status 'partial'"]

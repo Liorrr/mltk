@@ -111,6 +111,11 @@ def covered(required: str, tests_ran: list[str]) -> bool:
     return False
 
 
+def label_regex(field: str) -> str:
+    """A field label at the start of a line, allowing indentation or a list marker."""
+    return rf"^[ \t]*(?:[-*+][ \t]+)?\*\*{re.escape(field)}:\*\*"
+
+
 def report_problems(text: str | None) -> list[str]:
     if text is None:
         return ["no worker report given (--report)"]
@@ -119,13 +124,14 @@ def report_problems(text: str | None) -> list[str]:
     if not matches:
         return ["worker report has no '## Report: <task>' block"]
     block = text[matches[-1].end():]
-    labels = {field: re.search(rf"^\*\*{re.escape(field)}:\*\*", block, re.MULTILINE)
+    labels = {field: re.search(label_regex(field), block, re.MULTILINE)
               for field in REPORT_FIELDS}
     problems = [f"report block is missing **{field}:**"
                 for field, label in labels.items() if not label]
-    # Each field once: with two Status lines, which one counts is ambiguous.
+    # Each field once: with two Status labels, which one counts is ambiguous. Any
+    # occurrence counts, indented, in a list or mid-line, so the check fails closed.
     problems += [f"report block repeats **{field}:**" for field in REPORT_FIELDS
-                 if len(re.findall(rf"^\*\*{re.escape(field)}:\*\*", block, re.MULTILINE)) > 1]
+                 if len(re.findall(rf"\*\*{re.escape(field)}:\*\*", block)) > 1]
     # A field's value runs to the next field label or heading; a value may be a
     # list on the following lines. Blank values and <placeholders> fail.
     ends = sorted([label.start() for label in labels.values() if label]
@@ -139,7 +145,7 @@ def report_problems(text: str | None) -> list[str]:
             problems.append(f"report field **{field}:** is blank or a <placeholder>")
     # The status line holds one word only, so the unfilled template
     # ("done | blocked | partial") is not read as done.
-    status = re.search(r"^\*\*Status:\*\*(.*)$", block, re.MULTILINE)
+    status = re.search(label_regex("Status") + r"(.*)$", block, re.MULTILINE)
     if status:
         value = status.group(1).strip().rstrip(".").lower()
         if value not in STATUSES:
