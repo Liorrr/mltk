@@ -127,8 +127,10 @@ def validate(row: dict[str, Any]) -> dict[str, Any]:
         _require(row, "pr")
         _require(row, "sha")
     else:
-        _require(row, "change")
-        _require(row, "reason")
+        for name in ("change", "reason"):
+            value = _require(row, name)
+            if not isinstance(value, str) or not value.strip():
+                raise LedgerError(f"{name!r} must be a non-blank string")
     return row
 
 
@@ -168,7 +170,10 @@ def read_rows(directory: Path) -> list[dict[str, Any]]:
 
 
 def summarize(rows: list[dict[str, Any]], since: str | None = None) -> dict[str, Any]:
-    """Counts per kind, role and tool; review catch rate per tool; failure causes."""
+    """Counts per kind, role and tool; review catch rate per tool; failure causes.
+
+    ``failure: "none"`` records a clean run and is not counted as a cause.
+    """
     rows = [row for row in rows if since is None or row["date"] >= since]
     runs = [row for row in rows if row["kind"] == "run"]
     catch: dict[str, dict[str, int]] = defaultdict(lambda: {"raised": 0, "confirmed": 0})
@@ -192,7 +197,8 @@ def summarize(rows: list[dict[str, Any]], since: str | None = None) -> dict[str,
                                       if counts["raised"] else None)}
             for tool, counts in sorted(catch.items())
         },
-        "failures": dict(Counter(row["failure"] for row in runs if row.get("failure"))),
+        "failures": dict(Counter(row["failure"] for row in runs
+                                 if row.get("failure") not in (None, "none"))),
         "check_worker": dict(Counter(row["check_worker"] for row in runs
                                      if row.get("check_worker"))),
     }

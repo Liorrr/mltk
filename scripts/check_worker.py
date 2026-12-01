@@ -6,7 +6,7 @@ Fails when:
     is outside the ``--owned`` globs;
   * a changed ``src/mltk/<pkg>/`` file has no ``tests/test_<pkg>/`` run in
     ``--tests-ran`` (top-level ``src/mltk/<name>.py`` needs ``tests/test_<name>``,
-    ``src/mltk/__init__.py`` needs ``tests/regression``; ``tests`` covers all);
+    ``src/mltk/__<name>__.py`` needs ``tests/regression``; ``tests`` covers all);
   * the worker report lacks the ``## Report:`` block from AGENTS.md, or its
     status is not ``done``.
 
@@ -75,7 +75,7 @@ def required_tests(path: str) -> str | None:
     name = PurePosixPath(parts[2])
     if name.suffix != ".py":
         return None
-    if name.stem == "__init__":
+    if name.stem.startswith("__") and name.stem.endswith("__"):
         return "tests/regression"
     return f"tests/test_{name.stem.lstrip('_')}"
 
@@ -96,15 +96,18 @@ def covered(required: str, tests_ran: list[str]) -> bool:
 def report_problems(text: str | None) -> list[str]:
     if text is None:
         return ["no worker report given (--report)"]
-    match = re.search(r"^## Report: *\S.*$", text, re.MULTILINE)
-    if not match:
+    # The last block is the worker's own; an earlier one may be an echoed template.
+    matches = list(re.finditer(r"^## Report: *\S.*$", text, re.MULTILINE))
+    if not matches:
         return ["worker report has no '## Report: <task>' block"]
-    block = text[match.end():]
+    block = text[matches[-1].end():]
     problems = [f"report block is missing **{field}:**" for field in REPORT_FIELDS
                 if not re.search(rf"^\*\*{re.escape(field)}:\*\*", block, re.MULTILINE)]
-    status = re.search(r"^\*\*Status:\*\* *([A-Za-z]+)", block, re.MULTILINE)
+    # The status line holds one word only, so the unfilled template
+    # ("done | blocked | partial") is not read as done.
+    status = re.search(r"^\*\*Status:\*\*(.*)$", block, re.MULTILINE)
     if status:
-        value = status.group(1).lower()
+        value = status.group(1).strip().rstrip(".").lower()
         if value not in STATUSES:
             problems.append(f"report status {value!r} is not one of {sorted(STATUSES)}")
         elif value != "done":

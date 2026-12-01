@@ -78,6 +78,18 @@ def test_routing_change_needs_a_reason_but_not_a_role():
     ledger.validate({**item, "reason": "higher confirmed-finding rate"})
 
 
+@pytest.mark.parametrize(("changes", "message"), [
+    ({"reason": " "}, "'reason' must be a non-blank string"),
+    ({"reason": 0}, "'reason' must be a non-blank string"),
+    ({"change": "\t"},"'change' must be a non-blank string"),
+])
+def test_routing_change_rejects_blank_or_non_text_reason(changes, message):
+    item = {"schema": 1, "kind": "routing_change", "date": "2026-12-01",
+            "recorded_at": STAMP, "change": "default reviewer is codex", "reason": "rate"}
+    with pytest.raises(ledger.LedgerError, match=message):
+        ledger.validate({**item, **changes})
+
+
 def test_ledger_is_disabled_when_unset_or_missing(tmp_path):
     assert ledger.ledger_dir({}) is None
     assert ledger.ledger_dir({ledger.ENV: "  "}) is None
@@ -132,7 +144,8 @@ def test_summarize_counts_roles_tools_catch_rate_and_failures():
         row(role="fixer", tool="claude", findings=None),
         row(role="implementer", tool="codex", findings=None, failure="usage-limit",
             check_worker="fail"),
-        row(findings={"raised": None, "confirmed": None, "rejected": None}, backfilled=True),
+        row(findings={"raised": None, "confirmed": None, "rejected": None}, backfilled=True,
+            failure="none"),
         WRITER_ROWS[1],
         row(date="2026-10-01", pr=40),
     ]

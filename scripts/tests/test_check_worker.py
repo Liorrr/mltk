@@ -21,6 +21,29 @@ REPORT = """Some log lines first.
 """
 
 
+# The unfilled block from AGENTS.md, as a worker might echo it.
+TEMPLATE = """## Report: <task name>
+**Status:** done | blocked | partial
+**Changed:** <file list with one-line what/why each>
+**Verification:** <exact command(s) you ran + trimmed output showing pass>
+**Cross-deps:** <changes needed in files you don't own, or "none">
+**Notes:** <surprises, decisions, anything the orchestrator should review>
+"""
+
+
+def test_agents_md_still_holds_the_template():
+    assert TEMPLATE.strip() in (Path(check_worker.ROOT) / "AGENTS.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("report", [
+    REPORT,
+    TEMPLATE + "\n" + REPORT,
+    REPORT.replace("**Status:** done", "**Status:** Done.", 1),
+])
+def test_filled_report_passes_even_after_an_echoed_template(report):
+    assert check_worker.check(["docs/index.md"], ["docs/**"], [], report) == []
+
+
 def test_passes_owned_changes_with_tests_and_report():
     paths = ["src/mltk/scan/leakage.py", "tests/test_scan/test_leakage.py"]
     owned = ["src/mltk/scan/**", "tests/test_scan/**"]
@@ -62,6 +85,7 @@ def test_glob_semantics(pattern, path, expected):
     ("src/mltk/doctor.py", "tests/test_doctor"),
     ("src/mltk/_rust.py", "tests/test_rust"),
     ("src/mltk/__init__.py", "tests/regression"),
+    ("src/mltk/__main__.py", "tests/regression"),
     ("src/mltk/py.typed", None),
     ("tests/test_scan/test_x.py", None),
     ("docs/index.md", None),
@@ -77,6 +101,17 @@ def test_every_source_package_has_a_test_mirror():
                 if p.is_dir() and not p.name.startswith("__")]
     assert packages
     assert [name for name in packages if not (root / f"tests/test_{name}").is_dir()] == []
+
+
+def test_every_top_level_module_maps_to_an_existing_test_path():
+    """A top-level module whose required path does not exist could only pass with `tests`."""
+    root = Path(check_worker.ROOT)
+    needed = {check_worker.required_tests(f"src/mltk/{p.name}")
+              for p in (root / "src/mltk").glob("*.py")}
+    assert needed
+    missing = [need for need in needed
+               if not (root / need).is_dir() and not list(root.glob(f"{need}*"))]
+    assert missing == []
 
 
 @pytest.mark.parametrize(("tests_ran", "ok"), [
@@ -113,6 +148,9 @@ def test_docs_only_change_needs_no_tests():
     (REPORT.replace("**Cross-deps:** none\n", ""), "missing **Cross-deps:**"),
     (REPORT.replace("done", "partial", 1), "worker reported status 'partial'"),
     (REPORT.replace("done", "finished", 1), "status 'finished' is not one of"),
+    (TEMPLATE, "status 'done | blocked | partial' is not one of"),
+    (REPORT + "\n" + TEMPLATE,"status 'done | blocked | partial' is not one of"),
+    (REPORT.replace("**Status:** done", "**Status:** done, mostly", 1), "is not one of"),
 ])
 def test_report_block_is_required(report, problem):
     problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
