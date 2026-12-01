@@ -80,15 +80,28 @@ def required_tests(path: str) -> str | None:
     return f"tests/test_{name.stem.lstrip('_')}"
 
 
+# What may follow a top-level module's test prefix: a directory, a file suffix,
+# a pytest node id, or an underscore-joined sibling module (test_rust_bridge.py).
+PREFIX_BOUNDARY = ("/", ".", "_", ":")
+
+
 def covered(required: str, tests_ran: list[str]) -> bool:
+    """True when a recorded test run covers ``required``.
+
+    A package needs its ``tests/test_<pkg>/`` directory or a path inside it. A
+    top-level module needs ``tests/test_<name>`` itself or a path that continues
+    it at a boundary, so ``tests/test_doctor.py`` and ``tests/test_rust_bridge.py``
+    count but ``tests/test_doctorsomething`` does not. An underscore-joined name
+    such as ``tests/test_doctor_extra.py`` is accepted as the module's test.
+    """
     for entry in (normalize(item) for item in tests_ran):
         if entry == "tests":
             return True
         if required.endswith("/"):
             if entry == required.rstrip("/") or entry.startswith(required):
                 return True
-        elif entry == required or entry.startswith(required):
-            # tests/test_rust covers tests/test_rust/ and tests/test_rust_bridge.py
+        elif entry == required or (entry.startswith(required)
+                                   and entry[len(required)] in PREFIX_BOUNDARY):
             return True
     return False
 
@@ -101,8 +114,21 @@ def report_problems(text: str | None) -> list[str]:
     if not matches:
         return ["worker report has no '## Report: <task>' block"]
     block = text[matches[-1].end():]
-    problems = [f"report block is missing **{field}:**" for field in REPORT_FIELDS
-                if not re.search(rf"^\*\*{re.escape(field)}:\*\*", block, re.MULTILINE)]
+    labels = {field: re.search(rf"^\*\*{re.escape(field)}:\*\*", block, re.MULTILINE)
+              for field in REPORT_FIELDS}
+    problems = [f"report block is missing **{field}:**"
+                for field, label in labels.items() if not label]
+    # A field's value runs to the next field label or heading; a value may be a
+    # list on the following lines. Blank values and <placeholders> fail.
+    ends = sorted([label.start() for label in labels.values() if label]
+                  + [heading.start() for heading in re.finditer(r"^#", block, re.MULTILINE)]
+                  + [len(block)])
+    for field, label in labels.items():
+        if not label or field == "Status":
+            continue
+        value = block[label.end():next(end for end in ends if end > label.start())].strip()
+        if not value or re.fullmatch(r"<[^>]*>", value):
+            problems.append(f"report field **{field}:** is blank or a <placeholder>")
     # The status line holds one word only, so the unfilled template
     # ("done | blocked | partial") is not read as done.
     status = re.search(r"^\*\*Status:\*\*(.*)$", block, re.MULTILINE)
@@ -161,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         paths = changed_paths(args.base)
         report = args.report.read_text(encoding="utf-8") if args.report else None
-    except (OSError, subprocess.CalledProcessError) as exc:
+    except (OSError, UnicodeDecodeError, subprocess.CalledProcessError) as exc:
         print(f"check_worker FAILED: {exc}", file=sys.stderr)
         return 2
     problems = check(paths, args.owned, args.tests_ran, report)

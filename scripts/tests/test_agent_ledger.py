@@ -203,3 +203,37 @@ def test_cli_json_batch_is_all_or_nothing(tmp_path, monkeypatch):
     batch.write_text(json.dumps([good, {**good, "pr": 55}]), encoding="utf-8")
     assert ledger.main(["append", "--json", str(batch)]) == 0
     assert len(ledger.read_rows(tmp_path)) == 2
+
+
+@pytest.mark.parametrize("field", sorted(ledger.FIELDS))
+@pytest.mark.parametrize("value", [[], {}, 1.5, True, "x"])
+def test_any_field_type_is_a_ledger_error_or_valid(field, value):
+    """Malformed input never escapes as TypeError or another non-ledger error."""
+    for base in (row(), WRITER_ROWS[1], WRITER_ROWS[4]):
+        try:
+            ledger.validate({**base, field: value})
+        except ledger.LedgerError:
+            pass
+
+
+@pytest.mark.parametrize("value", [[], {}, 1.5, True])
+def test_text_fields_must_be_text(value):
+    with pytest.raises(ledger.LedgerError, match="text or null"):
+        ledger.validate(row(model=value))
+
+
+@pytest.mark.parametrize("payload", [[1], ["row"], [None], "row", [{"kind": []}]])
+def test_cli_json_rejects_non_object_items_cleanly(tmp_path, monkeypatch, capsys, payload):
+    monkeypatch.setenv(ledger.ENV, str(tmp_path))
+    batch = tmp_path.parent / f"{tmp_path.name}-bad.json"
+    batch.write_text(json.dumps(payload), encoding="utf-8")
+    assert ledger.main(["append", "--json", str(batch)]) == 1
+    assert "Ledger error" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_undecodable_ledger_file_is_an_error_not_a_crash(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(ledger.ENV, str(tmp_path))
+    (tmp_path / "ledger-2026-12.jsonl").write_bytes(b"\xff\xfe{}\n")
+    assert ledger.main(["validate"]) == 1
+    assert "Ledger error" in capsys.readouterr().err

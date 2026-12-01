@@ -78,7 +78,7 @@ def validate(row: dict[str, Any]) -> dict[str, Any]:
     if row.get("schema") != SCHEMA:
         raise LedgerError(f"schema must be {SCHEMA}")
     kind = _require(row, "kind")
-    if kind not in KINDS:
+    if not isinstance(kind, str) or kind not in KINDS:
         raise LedgerError(f"kind must be one of {sorted(KINDS)}")
     date = _require(row, "date")
     if not isinstance(date, str) or not DATE.match(date):
@@ -100,6 +100,9 @@ def validate(row: dict[str, Any]) -> dict[str, Any]:
         value = row.get(name)
         if value is not None and (not isinstance(value, str) or not SLUG.match(value)):
             raise LedgerError(f"{name!r} must be a lowercase slug or null")
+    for name in ("model", "usage", "source", "note", "url"):
+        if row.get(name) is not None and not isinstance(row[name], str):
+            raise LedgerError(f"{name!r} must be text or null")
     for name in ("tests_ran", "backfilled"):
         if row.get(name) is not None and not isinstance(row[name], bool):
             raise LedgerError(f"{name!r} must be true, false or null")
@@ -119,7 +122,8 @@ def validate(row: dict[str, Any]) -> dict[str, Any]:
         if None not in known and known[1] + known[2] > known[0]:
             raise LedgerError("confirmed + rejected cannot exceed raised")
     if kind == "run":
-        if _require(row, "role") not in ROLES:
+        role = _require(row, "role")
+        if not isinstance(role, str) or role not in ROLES:
             raise LedgerError(f"role must be one of {sorted(ROLES)}")
         _require(row, "tool")
         _require(row, "pr")
@@ -218,6 +222,8 @@ def _rows_from_args(args: argparse.Namespace) -> list[dict[str, Any]]:
     if args.json:
         data = json.loads(Path(args.json).read_text(encoding="utf-8"))
         items = data if isinstance(data, list) else [data]
+        if not all(isinstance(item, dict) for item in items):
+            raise LedgerError("--json must hold a row object or a list of row objects")
         stamp = new_row()["recorded_at"]
         return [{"schema": SCHEMA, "recorded_at": stamp, **item} for item in items]
     counts = (args.raised, args.confirmed, args.rejected)
@@ -282,7 +288,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(summarize(read_rows(directory), args.since), indent=2))
         else:
             print(f"{len(read_rows(directory))} valid row(s) in {directory}")
-    except (OSError, json.JSONDecodeError, LedgerError, argparse.ArgumentTypeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, LedgerError,
+            argparse.ArgumentTypeError) as exc:
         print(f"Ledger error: {exc}", file=sys.stderr)
         return 1
     return 0

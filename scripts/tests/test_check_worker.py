@@ -137,6 +137,22 @@ def test_top_level_module_prefix_covers_its_test_files():
                               REPORT) == []
 
 
+@pytest.mark.parametrize(("source", "tests_ran", "ok"), [
+    ("src/mltk/doctor.py", "tests/test_doctor.py", True),
+    ("src/mltk/doctor.py", "tests/test_doctor.py::TestDoctor::test_x", True),
+    ("src/mltk/doctor.py", "tests/test_doctor", True),
+    ("src/mltk/doctor.py", "tests/test_doctorsomething", False),
+    ("src/mltk/doctor.py", "tests/test_doctorsomething.py", False),
+    ("src/mltk/_rust.py", "tests/test_rust/test_x.py", True),
+    ("src/mltk/_rust.py", "tests/test_rustacean.py", False),
+    ("src/mltk/scan/a.py", "tests/test_scan/test_a.py::test_b", True),
+    ("src/mltk/scan/a.py", "tests/test_scan.py", False),
+])
+def test_top_level_prefix_needs_a_boundary(source, tests_ran, ok):
+    problems = check_worker.check([source], ["**"], [tests_ran], REPORT)
+    assert (problems == []) is ok, problems
+
+
 def test_docs_only_change_needs_no_tests():
     assert check_worker.check(["docs/index.md"], ["docs/**"], [], REPORT) == []
 
@@ -154,8 +170,45 @@ def test_docs_only_change_needs_no_tests():
 ])
 def test_report_block_is_required(report, problem):
     problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
-    assert len(problems) == 1
-    assert problem in problems[0]
+    assert problems
+    assert any(problem in item for item in problems), problems
+
+
+@pytest.mark.parametrize(("report", "field"), [
+    (REPORT.replace("**Changed:** src/mltk/scan/leakage.py - fix", "**Changed:**"), "Changed"),
+    (REPORT.replace("**Verification:** pytest tests/test_scan -q -> 40 passed",
+                    "**Verification:**   "), "Verification"),
+    (REPORT.replace("**Notes:** none", "**Notes:** <surprises>"), "Notes"),
+    (REPORT.replace("**Cross-deps:** none", "**Cross-deps:** <changes, or \"none\">"),
+     "Cross-deps"),
+    (REPORT.replace("**Notes:** none", "**Notes:**\n\n## Next heading\ntext"), "Notes"),
+])
+def test_blank_or_placeholder_report_field_fails(report, field):
+    problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
+    assert problems == [f"report field **{field}:** is blank or a <placeholder>"]
+
+
+def test_unfilled_template_fails_on_every_field():
+    problems = check_worker.check(["docs/index.md"], ["docs/**"], [], TEMPLATE)
+    assert len(problems) == 5, problems
+
+
+@pytest.mark.parametrize("report", [
+    REPORT.replace("**Changed:** src/mltk/scan/leakage.py - fix",
+                   "**Changed:**\n- src/mltk/scan/leakage.py - fix\n- tests/test_scan/x.py - test"),
+    REPORT.replace("**Notes:** none", "**Notes:** kept <Foo> as is"),
+    REPORT.replace("**Cross-deps:** none", "**Cross-deps:** none\n"),
+])
+def test_filled_report_fields_pass(report):
+    assert check_worker.check(["docs/index.md"], ["docs/**"], [], report) == []
+
+
+def test_undecodable_report_is_an_error_not_a_crash(tmp_path, monkeypatch, capsys):
+    report = tmp_path / "report.md"
+    report.write_bytes(b"## Report: x\n\xff\xfe\n")
+    monkeypatch.setattr(check_worker, "changed_paths", lambda base: ["docs/index.md"])
+    assert check_worker.main(["HEAD", "--owned", "docs/**", "--report", str(report)]) == 2
+    assert "check_worker FAILED" in capsys.readouterr().err
 
 
 # --- git layer ---------------------------------------------------------------
