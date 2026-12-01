@@ -11,6 +11,9 @@ Fails when:
     status is not ``done``.
 
 The working tree is compared with the base, so uncommitted worker edits count.
+Git-ignored files are not changes: they are never staged or committed, and every
+test run creates some (``__pycache__``, ``.pytest_cache``, ``target/``). A change
+to ``.gitignore`` itself is a tracked change and is checked like any other.
 
 Usage:
     python scripts/check_worker.py <base-sha> --owned 'src/mltk/scan/**' \\
