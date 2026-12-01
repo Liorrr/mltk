@@ -791,6 +791,15 @@ def test_main_exit_codes_and_output(tmp_path, capsys):
     assert "docs/good.md" not in out.split("docs/bad.md:1")[1]
 
 
+def test_main_outside_a_git_checkout_fails_clearly(tmp_path, capsys, monkeypatch):
+    def no_git(*args, **kwargs):
+        raise check_claims.subprocess.CalledProcessError(128, args[0])
+
+    monkeypatch.setattr(check_claims.subprocess, "run", no_git)
+    assert check_claims.main(["--root", str(tmp_path)]) == 2
+    assert "cannot list the tracked files" in capsys.readouterr().out
+
+
 def test_repo_scan_lists_tracked_files_in_scope():
     files = check_claims.files_in_scope(check_claims.ROOT)
     assert "README.md" in files

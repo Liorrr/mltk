@@ -474,7 +474,12 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
     except (AttributeError, ValueError):
         pass
-    paths = args.paths or files_in_scope(root)
+    try:
+        paths = args.paths or files_in_scope(root)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print(f"check_claims: cannot list the tracked files under {root} ({error}). "
+              "Run it in a git checkout, or pass the files to check.")
+        return 2
     findings = [finding for path in paths for finding in scan_file(root, path)]
     for finding in findings:
         print(finding)
