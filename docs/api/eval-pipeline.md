@@ -1397,7 +1397,7 @@ live in the same output as data quality tests and model performance tests.
 **Zero dependencies** — the eval pipeline uses only the Python standard
 library, so it works anywhere Python 3.11+ works, with no cloud account.
 
-**One tool for the ML lifecycle** — the eval pipeline sits next to data
+**Lifecycle integration** — the eval pipeline sits next to data
 quality testing (`assert_no_drift`, `assert_schema`), model performance
 testing (`assert_metric`), inference testing (`assert_latency`), and
 training testing (`assert_no_target_leakage`). One `pytest` command runs
