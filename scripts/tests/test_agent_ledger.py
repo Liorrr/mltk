@@ -237,3 +237,21 @@ def test_undecodable_ledger_file_is_an_error_not_a_crash(tmp_path, monkeypatch, 
     (tmp_path / "ledger-2026-12.jsonl").write_bytes(b"\xff\xfe{}\n")
     assert ledger.main(["validate"]) == 1
     assert "Ledger error" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("wall", [float("nan"), float("inf"), float("-inf"), -0.5])
+def test_wall_seconds_must_be_finite_and_non_negative(wall):
+    with pytest.raises(ledger.LedgerError, match="finite non-negative"):
+        ledger.validate(row(wall_seconds=wall))
+
+
+@pytest.mark.parametrize("wall", [0, 0.0, 1.5, 176])
+def test_finite_wall_seconds_pass(wall):
+    ledger.validate(row(wall_seconds=wall))
+
+
+def test_cli_rejects_nan_wall_seconds(tmp_path, monkeypatch):
+    monkeypatch.setenv(ledger.ENV, str(tmp_path))
+    assert ledger.main(["append", "--role", "reviewer", "--tool", "codex", "--pr", "1",
+                        "--wall-seconds", "nan"]) == 1
+    assert list(tmp_path.iterdir()) == []

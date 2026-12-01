@@ -269,3 +269,24 @@ def test_unknown_base_is_an_error(repo):
     path, _ = repo
     with pytest.raises(subprocess.CalledProcessError):
         check_worker.changed_paths("0" * 40, path)
+
+
+@pytest.mark.parametrize(("tests_ran", "ok"), [
+    ("tests/test_scan/../test_other", False),
+    ("tests/test_scan/../test_scanner", False),
+    ("tests/test_other/../test_scan", True),
+    ("tests/test_scan/./test_a.py", True),
+    ("./tests//test_scan/", True),
+])
+def test_dot_segments_are_resolved_before_matching(tests_ran, ok):
+    problems = check_worker.check(["src/mltk/scan/a.py"], ["**"], [tests_ran], REPORT)
+    assert (problems == []) is ok, problems
+
+
+def test_owned_globs_are_normalized_like_paths():
+    """`a/../../../**` is `**`; `a/**/../x` is `a/x`."""
+    problems = check_worker.check(["BACKLOG.md"], ["src/mltk/scan/../../../**"], ["tests"],
+                                  REPORT)
+    assert problems == []
+    problems = check_worker.check(["BACKLOG.md"], ["src/mltk/scan/**/../x"], ["tests"], REPORT)
+    assert problems == ["outside owned paths: BACKLOG.md"]

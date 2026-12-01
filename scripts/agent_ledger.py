@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import sys
@@ -108,8 +109,8 @@ def validate(row: dict[str, Any]) -> dict[str, Any]:
             raise LedgerError(f"{name!r} must be true, false or null")
     wall = row.get("wall_seconds")
     if wall is not None and (isinstance(wall, bool) or not isinstance(wall, (int, float))
-                             or wall < 0):
-        raise LedgerError("wall_seconds must be a non-negative number or null")
+                             or not math.isfinite(wall) or wall < 0):
+        raise LedgerError("wall_seconds must be a finite non-negative number or null")
     if row.get("check_worker") not in (None, "pass", "fail"):
         raise LedgerError("check_worker must be 'pass', 'fail' or null")
     findings = row.get("findings")

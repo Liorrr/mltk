@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -57,10 +58,11 @@ def glob_regex(pattern: str) -> re.Pattern[str]:
 
 
 def normalize(path: str) -> str:
+    """Repo-relative POSIX form with ``.`` and ``..`` components resolved."""
     text = path.strip().replace("\\", "/")
-    while text.startswith("./"):
-        text = text[2:]
-    return text.rstrip("/")
+    if not text:
+        return ""
+    return posixpath.normpath(text)
 
 
 def outside_owned(paths: list[str], owned: list[str]) -> list[str]:
