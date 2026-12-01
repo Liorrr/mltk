@@ -123,16 +123,18 @@ Use when operating as an AI agent via MCP (`src/mltk/mcp/`).
 
 | Tool | Purpose |
 |------|---------|
-| `mltk_scan` | Run full scan, returns findings list |
-| `mltk_suggest` | Get `FixSuggestion` list for a finding_id |
-| `mltk_experiment` | Rank competing fix suggestions via ExperimentRunner |
-| `mltk_eval` | Score model output quality with solver/scorer pipeline |
-| `mltk_report` | Generate HTML/JSON/PDF stakeholder report |
-| `mltk_create_issue` | File Jira/GitHub ticket for a finding |
-| `mltk_create_pr` | Auto-create fix PR using `suggested_test` as content |
+| `mltk_scan` | Load findings from a `mltk scan-model --export-json` report (it does not scan; a Python path only lists files) |
+| `mltk_suggest` | Return the `suggested_fixes` attached to one finding (generates none) |
+| `mltk_experiment` | Rank one finding's fixes by a fixed confidence/category heuristic (nothing is run) |
+| `mltk_eval` | Run a solver/scorer pipeline on a dataset (echo model unless `model_mode="module"`) |
+| `mltk_report` | Return a Markdown report as text (no file, no HTML/PDF) |
+| `mltk_create_issue` | File a GitHub, Jira, Asana or Linear issue for a finding |
+| `mltk_create_pr` | Open a GitHub PR with a fix suggestion applied |
+
+All 13 tools are documented in `docs/api/mcp-server.md`.
 
 Typical sequence: `mltk_scan` → `mltk_suggest` (per critical finding) →
-`mltk_experiment` (if confidence is low) → `mltk_create_issue` → `mltk_report`.
+`mltk_experiment` → `mltk_create_pr` or `mltk_create_issue` → `mltk_report`.
 
 ---
 
@@ -162,10 +164,6 @@ mltk compliance --framework nist
 
 ```python
 from __future__ import annotations
-
-# MCP
-await mltk_report(format="html", frameworks=["nist", "iso_42001"])
-await mltk_report(format="json", output="findings.json")
 
 # Programmatic
 report.to_html("qa_report.html")          # HTML with severity heatmap
