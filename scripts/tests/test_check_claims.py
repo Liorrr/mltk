@@ -714,12 +714,30 @@ def test_dated_source_for_today_passes(tmp_path):
     "([docs](https://example.com/docs))",  # link, no date
     "(checked 2026-11-30)",  # date, no link
     "([docs](https://example.com/docs)) (checked 2026-12-31)",  # in the future
+    "([docs](https://example.com/docs)) (checked 2026-12-02)",  # tomorrow
     "([docs](https://example.com/docs)) (checked 2026-13-40)",  # not a date
     "([docs](https://example.com/docs)) (2026-11-30)",  # no "checked"
 ])
 def test_competitive_claim_with_incomplete_source_fails(evidence, tmp_path):
     findings = scan(f"No other tool ships these {evidence}.\n", tmp_path)
     assert rules_by_line(findings) == {(1, COMPETITIVE)}
+
+
+@pytest.mark.parametrize(("utc_hour", "expected"), [
+    (9, date(2026, 12, 1)),
+    (11, date(2026, 12, 2)),
+])
+def test_default_today_is_the_date_in_the_earliest_time_zone(utc_hour, expected, monkeypatch):
+    """A date already reached at UTC+14 is not in the future; one not reached yet is."""
+    from datetime import datetime, timezone
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 1, utc_hour, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(check_claims, "datetime", Clock)
+    assert check_claims.latest_date() == expected
 
 
 def test_comparison_table_passes_with_dated_source_caption(tmp_path):

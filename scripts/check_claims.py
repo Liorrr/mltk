@@ -39,7 +39,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -263,6 +263,15 @@ def _results_linked(evidence: str, root: Path) -> bool:
     )
 
 
+def latest_date() -> date:
+    """Today's date in the earliest time zone (UTC+14).
+
+    A source checked "today" by someone east of the CI runner is not in the
+    future, so the comparison uses the furthest-ahead calendar date on Earth.
+    """
+    return (datetime.now(timezone.utc) + timedelta(hours=14)).date()
+
+
 def _dated_source(evidence: str, today: date) -> bool:
     if not _URL.search(evidence):
         return False
@@ -271,8 +280,7 @@ def _dated_source(evidence: str, today: date) -> bool:
             checked = date.fromisoformat(match.group(1))
         except ValueError:
             continue
-        # One day of slack covers a source checked "today" in a later time zone.
-        if checked <= today + timedelta(days=1):
+        if checked <= today:
             return True
     return False
 
@@ -412,7 +420,7 @@ def _unreleased_only(lines: list[str]) -> list[str]:
 
 def scan_text(text: str, path: str, root: Path, *, today: date | None = None) -> list[Finding]:
     """Return the unbacked claims in one file's text; ``path`` is its repo path."""
-    today = today or date.today()
+    today = today or latest_date()
     lines = text.splitlines()
     if path == "CHANGELOG.md":
         lines = _unreleased_only(lines)
