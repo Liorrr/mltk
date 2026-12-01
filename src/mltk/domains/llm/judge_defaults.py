@@ -28,6 +28,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from mltk.core.assertion import assert_true, timed_assertion
+from mltk.core.empty import ON_EMPTY_OPTIONS, empty_input_result, unknown_on_empty_result
 from mltk.core.error_policy import (
     EVAL_ON_ERROR,
     EvalOnError,
@@ -170,6 +171,7 @@ def assert_with_judge(
     reasoning_delimiters: Sequence[tuple[str, str]] = (),
     legacy_parse: bool = False,
     on_error: EvalOnError = "fail_if_all",
+    on_empty: str = "fail",
 ) -> TestResult:
     """Generic judge-or-fallback assertion wrapper.
 
@@ -194,6 +196,13 @@ def assert_with_judge(
         fallback_method: Method to use when no judge is available.
             Currently only ``"lexical"`` is supported as built-in.
         min_score: Minimum score required to pass.
+        on_empty: Policy for a *text_a* with no word tokens (empty,
+            whitespace, or only punctuation or emoji): ``"fail"``
+            (default) fails and ``"skip"`` passes at INFO with
+            ``skipped=True``, both before any judge is called.
+            ``"pass"`` keeps the behaviour before 0.19.0: the text is
+            scored as usual, by the judge if there is one, otherwise by
+            the lexical fallback, which scores an empty text 1.0.
 
     Returns:
         TestResult with score, method, and min_score in details.
@@ -201,6 +210,19 @@ def assert_with_judge(
     if on_error not in EVAL_ON_ERROR:
         return unknown_on_error_result(
             f"llm.judge_defaults.{assertion_name}", on_error, EVAL_ON_ERROR,
+        )
+    if on_empty not in ON_EMPTY_OPTIONS:
+        return unknown_on_empty_result(
+            f"llm.judge_defaults.{assertion_name}", on_empty,
+        )
+    if on_empty != "pass" and not _tokenize(text_a):
+        # "pass" falls through to the scoring below, unchanged from
+        # before on_empty existed.
+        return empty_input_result(
+            name=f"llm.judge_defaults.{assertion_name}",
+            reason="Empty text_a",
+            on_empty=on_empty,
+            legacy_message="",
         )
     error = None
     # Resolve which scoring approach to use
