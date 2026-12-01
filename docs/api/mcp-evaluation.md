@@ -1040,23 +1040,29 @@ available without extra dependencies.
 ### MCP assertions
 
 ```bash
-pip install mlspec[mcp]
+pip install jsonschema
 ```
 
-Installs `jsonschema>=4.0` (~100KB, no heavy transitive
-dependencies). Required for
-`assert_mcp_tool_schema_conformance`. The other four
-MCP assertions have zero extra dependencies.
+`assert_mcp_tool_schema_conformance` needs only
+`jsonschema` (version 4 or later). The other four MCP
+assertions have zero extra dependencies.
+
+The `mlspec[mcp]` extra also installs `jsonschema`, together
+with the MCP Python SDK that the
+[mltk MCP server](mcp-server.md) needs. Install the
+extra when you run the server; for the assertions alone,
+`jsonschema` is enough.
 
 ### What happens without jsonschema?
 
 If you call `assert_mcp_tool_schema_conformance` without
-`jsonschema` installed:
+`jsonschema` installed, the assertion fails (CRITICAL, so
+it raises `MltkAssertionError`) with this message:
 
 ```
-ImportError: jsonschema is required for MCP schema
-conformance validation. Install with:
-    pip install mlspec[mcp]
+jsonschema is required for MCP schema conformance
+assertions. Install it with: pip install mlspec[mcp]
+(or: pip install jsonschema)
 ```
 
 The other four assertions
@@ -1334,12 +1340,11 @@ management.
 
 ### Why jsonschema as an optional dependency?
 
-`jsonschema` is ~100KB with minimal transitive
-dependencies. But mltk's core install (`numpy` +
-`pandas`) should not grow for a feature that only
-MCP-focused users need. The `mlspec[mcp]` extra group
-keeps the core lightweight while giving MCP users
-everything they need in one command.
+mltk's core install (`numpy` + `pandas`) should not
+grow for a feature that only MCP-focused users need, so
+`jsonschema` stays optional. Install it on its own for
+the assertions, or with the `mlspec[mcp]` extra, which
+also brings the MCP SDK for the server.
 
 ---
 

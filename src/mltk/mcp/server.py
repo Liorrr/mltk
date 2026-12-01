@@ -22,10 +22,26 @@ from typing import Any
 from mltk import __version__
 from mltk.mcp._paths import PathOutsideRootError, confine_path
 
+# The MCP SDK renamed FastMCP to MCPServer in 2.0. Version 1.x's FastMCP
+# takes no ``version`` or ``description`` argument, and passing one raises
+# TypeError, so the constructor call depends on the major version.
+_MCP_IMPORT_ERROR: ImportError | None = None
+_MCP_SDK_V2 = False
 try:
     from mcp.server.fastmcp import FastMCP
-except ImportError:
-    FastMCP = None  # type: ignore[assignment,misc]
+except ImportError as _v1_exc:
+    try:
+        from mcp.server.mcpserver import (  # type: ignore[no-redef]
+            MCPServer as FastMCP,
+        )
+        _MCP_SDK_V2 = True
+    except ImportError:
+        FastMCP = None  # type: ignore[assignment,misc]
+        _MCP_IMPORT_ERROR = _v1_exc
+
+_SERVER_DESCRIPTION = (
+    "ML Test Kit -- pytest for ML. Scan, test, evaluate, and report."
+)
 
 __all__ = ["create_server", "run_server"]
 
@@ -375,17 +391,17 @@ def _scan_next_step(findings: list[dict[str, Any]]) -> str:
 def create_server() -> FastMCP:
     """Create and configure the mltk MCP server."""
     if FastMCP is None:
+        detail = f" ({_MCP_IMPORT_ERROR})" if _MCP_IMPORT_ERROR else ""
         raise ImportError(
-            "The 'mcp' package is required. "
-            "Install with: pip install mlspec[mcp]"
+            "The 'mcp' package (1.21 or later) is required. "
+            "Install with: pip install \"mlspec[mcp]\"" + detail
         )
-    mcp = FastMCP(
-        "mltk", version=__version__,
-        description=(
-            "ML Test Kit -- pytest for ML. "
-            "Scan, test, evaluate, and report."
-        ),
-    )
+    if _MCP_SDK_V2:
+        mcp = FastMCP(
+            "mltk", version=__version__, description=_SERVER_DESCRIPTION,
+        )
+    else:
+        mcp = FastMCP("mltk", instructions=_SERVER_DESCRIPTION)
     _register_tools(mcp)
     return mcp
 

@@ -1,53 +1,60 @@
 # MCP Server
 
-Connect any AI coding agent directly to mltk's ML testing toolkit via the
-Model Context Protocol. Agents scan datasets, run assertion suites, browse
-the assertion library, execute evaluation pipelines, and generate reports —
-all through natural-language requests, with no CLI wrappers needed.
+Connect an AI coding agent to mltk through the Model Context Protocol. The
+server exposes 13 tools: list assertions, run pytest files, run a
+solver/scorer evaluation, inspect and import datasets, turn scan findings
+into suggestions, pull requests and issues, scan container images, and
+format results as a report.
 
 **Since:** v0.9.0
 
 **Module:** `mltk.mcp`
 
-**CLI:** `mltk serve --mcp` or `python -m mltk.mcp`
+**Start it with:** `python -m mltk.mcp` (stdio transport)
 
 ---
 
-## Why an MCP Server for ML Testing?
+## What the server does and does not do
 
-mltk exposes its capabilities as MCP tools. Without them, an agent has to
-run assertions through a separate CLI session, a Jupyter notebook, or a
-Python script. That breaks AI agent workflows: the agent must switch
-contexts, write a script, and parse unstructured output.
+Every tool returns a JSON string. A successful call has `"status": "ok"`, a
+`workflow_hint` naming the usual next tools, and usually a
+`suggested_next_step`. A failed call has `"status": "error"` (see
+[Errors](#errors)).
 
-The mltk MCP server makes ML testing **agent-native**:
+Some tools do less than their names suggest. Read these before you rely on
+them:
 
-| Without MCP | With MCP |
-|-------------|----------|
-| Agent writes a Python script to import mltk | Agent calls `mltk_scan` directly |
-| Agent reads raw pytest output | Agent receives structured JSON with `status` and next-step hints |
-| Agent guesses which assertions apply | Agent calls `mltk_list` to browse by domain |
-| Agent re-invokes CLI after each fix | Agent chains `scan → test → report` natively |
-
-This page documents the six tools the server exposes, how to configure it
-in Claude Code, Cursor, and VS Code, and the agent workflow patterns that
-make ML quality gating fully automated.
+- **`mltk_scan` does not scan data or models.** It reads a scan report that
+  `mltk scan-model --export-json` wrote, or lists the Python files under a
+  path. A real scan needs a model and data, which only the CLI and the
+  Python API take.
+- **`mltk_test` does not run YAML suites.** A `.yaml`/`.yml` file is parsed
+  and its tests are listed with `passed=0`, `failed=0`. Only a `.py` file is
+  run, with pytest.
+- **`mltk_report` writes no file.** It returns a Markdown report as text.
+- **`mltk_eval` evaluates an echo model by default.** With
+  `model_mode="passthrough"` the "model" returns each prompt unchanged, so
+  the metrics test the pipeline, not a model. See
+  [`mltk_eval`](#mltk_eval) for loading a real model.
 
 !!! note "MCP Protocol"
-    The server uses stdio transport over JSON-RPC 2.0, managed by FastMCP.
-    No network ports or authentication are required for local use.
-    See the [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25)
-    for wire-format details.
+    The server runs over stdio. It opens no network port and needs no
+    authentication. See the
+    [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25)
+    for the wire format.
 
 ---
 
 ## Quick Start
 
-**Step 1 — Install mltk with MCP support:**
+**Step 1 — Install mltk with the MCP extra:**
 
 ```bash
 pip install "mlspec[mcp]"
 ```
+
+The extra installs the MCP Python SDK (`mcp`, 1.21 or later; 1.x and 2.x
+both work) and `jsonschema`.
 
 **Step 2 — Add `.mcp.json` to your project root:**
 
@@ -63,16 +70,14 @@ pip install "mlspec[mcp]"
 }
 ```
 
-**Step 3 — Ask your agent to test your ML project:**
+**Step 3 — Ask your agent:**
 
 ```
-Scan the dataset at data/train.csv and run the assertion suite
-at tests/model_quality.yaml. If any assertions fail, generate
-a report.
+List the mltk assertions for data drift, then run tests/test_model.py
+and summarize the failures as a report.
 ```
 
-The agent calls `mltk_scan`, `mltk_test`, and `mltk_report` in sequence —
-no additional instructions needed.
+The agent calls `mltk_list`, `mltk_test` and `mltk_report`.
 
 ---
 
@@ -80,26 +85,8 @@ no additional instructions needed.
 
 ### Claude Code
 
-Claude Code supports two scopes for MCP configuration:
-
-**Project scope** (committed to git, shared with the team):
-
-Create `.mcp.json` in the project root:
-
-```json
-{
-  "mcpServers": {
-    "mltk": {
-      "type": "stdio",
-      "command": "python",
-      "args": ["-m", "mltk.mcp"],
-      "env": {
-        "MLTK_LOG_LEVEL": "INFO"
-      }
-    }
-  }
-}
-```
+**Project scope** (committed to git, shared with the team): create
+`.mcp.json` in the project root, as in the Quick Start.
 
 **User scope** (personal, applies to all projects):
 
@@ -107,32 +94,22 @@ Create `.mcp.json` in the project root:
 claude mcp add --scope user mltk python -m mltk.mcp
 ```
 
-Verify the server is loaded:
+Check that the server is loaded:
 
 ```bash
 claude mcp list
-# mltk  stdio  python -m mltk.mcp  ✓ connected
 ```
 
-!!! note "Tool Search"
-    Claude Code 2.1.7+ uses lazy tool loading (Tool Search). The server's
-    six tools are indexed at session start but schemas are only fetched when
-    Claude determines they are relevant. This reduces context overhead by
-    approximately 85% compared to eager loading.
-
-**Recommended: add a workflow hint to your project's `CLAUDE.md`:**
+**Optional: add a workflow hint to your project's `CLAUDE.md`:**
 
 ```markdown
 ## ML Testing with mltk
-- Run `mltk_scan` before running tests to detect data and model issues
-- Use `mltk_test` to execute YAML assertion suites
-- Run `mltk_list` to browse available assertions by domain
-- Use `mltk_eval` for end-to-end solver/scorer evaluation pipelines
-- Call `mltk_report` to generate a shareable HTML/JSON report
+- Call `mltk_workflow` first for the recommended tool order
+- Use `mltk_list` to find assertions by keyword
+- Use `mltk_test` to run pytest files (YAML suites are only parsed)
+- Use `mltk_eval` for solver/scorer evaluation of a dataset
+- Use `mltk_report` to format results as Markdown
 ```
-
-This ensures Claude follows the correct workflow without inferring it from
-tool descriptions alone.
 
 ---
 
@@ -153,16 +130,13 @@ Create `.cursor/mcp.json` in the project root (project scope) or
 ```
 
 !!! warning "Cursor tool limit"
-    Cursor enforces a hard limit of approximately 40 tools across all
-    connected MCP servers. mltk exposes 6 tools, leaving 34 slots for
-    other servers. Do not connect more than 5-6 tool-heavy servers
-    simultaneously.
-
-Toggle individual tools on or off in **Settings → Tools & MCP**.
+    Cursor limits the number of tools across all connected MCP servers to
+    about 40. mltk exposes 13, which leaves about 27 for other servers.
+    You can switch individual tools off in **Settings → Tools & MCP**.
 
 !!! warning "Required key"
     The `"mcpServers"` root key is mandatory in Cursor config. If it is
-    absent, Cursor silently ignores the file with no error or warning.
+    absent, Cursor ignores the file without an error.
 
 ---
 
@@ -201,15 +175,7 @@ prefix the command:
 ```
 
 This avoids `ENOENT` spawn errors when the Python executable is not on the
-system PATH used by the client process.
-
----
-
-## Tools Reference
-
-The server exposes six tools. All tools return JSON with a top-level
-`status` field and a `suggested_next_step` field when a natural follow-up
-action exists.
+`PATH` that the client process uses.
 
 ---
 
@@ -237,194 +203,132 @@ passed them, so a relative path stays relative; a leading `~` is expanded.
 A `~/...` source always counts as a local path and is checked against the
 roots.
 
-`mltk_experiment` accepts JSON findings. Because those findings do not carry
-replayable assertion identity, `sandbox=True` returns an unsupported-mode
-error. Use `sandbox=False` for heuristic ranking.
+`mltk_dataset` reads only the local dataset registry and takes a name, not
+a path.
+
+---
+
+## Tools Reference
+
+All 13 tools, in the order the server registers them. Every parameter is a
+string, integer or boolean; none takes a callable.
+
+| Tool | What it does |
+|------|--------------|
+| [`mltk_scan`](#mltk_scan) | Load a scan report JSON, or list Python files |
+| [`mltk_test`](#mltk_test) | Run a `.py` file with pytest, or parse a YAML suite |
+| [`mltk_list`](#mltk_list) | List assertions, filtered by keyword |
+| [`mltk_eval`](#mltk_eval) | Run a solver/scorer evaluation on a CSV or JSON dataset |
+| [`mltk_dataset`](#mltk_dataset) | Show a registered dataset's card and quality numbers |
+| [`mltk_report`](#mltk_report) | Format results as a Markdown report |
+| [`mltk_suggest`](#mltk_suggest) | Return the fix suggestions attached to a finding |
+| [`mltk_experiment`](#mltk_experiment) | Rank a finding's fix suggestions by a heuristic |
+| [`mltk_workflow`](#mltk_workflow) | Return the recommended tool order |
+| [`mltk_create_pr`](#mltk_create_pr) | Open a GitHub pull request for a fix |
+| [`mltk_create_issue`](#mltk_create_issue) | Open an issue in GitHub, Jira, Asana or Linear |
+| [`mltk_container_scan`](#mltk_container_scan) | Scan a container image with Trivy |
+| [`mltk_import`](#mltk_import) | Turn a dataset into a pytest scaffold and eval dataset |
 
 ---
 
 ### `mltk_scan`
 
-Scan an ML project directory or specific paths for data quality issues,
-model health problems, and configuration gaps. Returns a prioritized list
-of findings with severity ratings.
+Return findings from a scan report, or list Python files.
 
-**Parameters:**
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `path` | `string` | *(required)* | A scan report `.json`, a Python file, or a directory |
+| `scanners` | `string` | `"all"` | Comma-separated scanner names. Not applied to a report; for a Python path it is echoed back as `enabled` |
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `path` | `string` | Yes | Path to the project root, a dataset file, or a model file. Directories are scanned recursively. |
-| `scanners` | `string[]` | No | Scanner names to run. Default: all. Values: `"data"`, `"model"`, `"drift"`, `"bias"`, `"security"`, `"schema"`, `"pii"`. |
-
-**Example call:**
+- **A `.json` path** is read as a report written by
+  `mltk scan-model --export-json report.json`. The response has
+  `scan_performed: true`, the report's `findings`, `scanners_run` and
+  `duration_ms`. `suggested_next_step` depends on the worst severity:
+  critical findings point to `mltk_suggest` → `mltk_experiment` →
+  `mltk_create_pr`, warnings to `mltk_suggest` → `mltk_create_issue`, and
+  anything else to `mltk_report`.
+- **Any other path** returns `scan_performed: false`, a message that no scan
+  ran, `scanners_available` (`data, drift, bias, overfit, calibration,
+  robustness, leakage, slice`), `python_files` (up to 50, relative to a
+  directory) and `file_count`.
 
 ```json
 {
   "name": "mltk_scan",
-  "arguments": {
-    "path": "data/train.csv",
-    "scanners": ["data", "schema", "pii"]
-  }
+  "arguments": {"path": "reports/scan.json"}
 }
 ```
-
-**Response schema:**
-
-```json
-{
-  "status": "pass | warn | fail",
-  "summary": "3 issues found: 1 high, 2 medium",
-  "findings": [
-    {
-      "scanner": "data",
-      "severity": "high | medium | low",
-      "code": "DATA_NULL_RATE_HIGH",
-      "message": "Column 'age' has 34.2% null values (threshold: 5%)",
-      "path": "data/train.csv",
-      "row_count": 10000
-    }
-  ],
-  "scanners_run": ["data", "schema", "pii"],
-  "duration_ms": 420,
-  "suggested_next_step": "Run mltk_test to assert against findings, or mltk_list to browse assertions."
-}
-```
-
-!!! tip "Scanner selection"
-    Running all scanners on a large dataset can take 5-30 seconds. When you
-    only need to check data quality, pass `scanners: ["data", "schema"]` to
-    skip model and security analysis.
 
 ---
 
 ### `mltk_test`
 
-Run an mltk YAML test suite against a model or dataset and return
-pass/fail results with per-assertion detail. Suitable for CI gates and
-pre-deployment checks.
+Run a Python test file with pytest, or parse a YAML suite without running it.
 
-**Parameters:**
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `suite_path` | `string` | *(required)* | A `.py` file (run) or a `.yaml`/`.yml` file (parsed only) |
+| `verbose` | `boolean` | `false` | `.py`: return the full pytest output. YAML: include each parsed test |
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `suite_path` | `string` | Yes | Path to a `.yaml` test suite file, or a directory (all `*.yaml` files are run). |
-| `verbose` | `boolean` | No | Include full assertion output. Default: `false`. Set `true` when debugging failures. |
-
-**Example call:**
+- **`.py`** runs `python -m pytest <file> --tb=short -q` (plus `-v` when
+  `verbose`) with a 120-second timeout. The response has `mode: "pytest"`,
+  `passed`, `failed` and `total` read from pytest's summary line,
+  `exit_code`, and `output` (the last five lines, or the full log when
+  `verbose`).
+- **`.yaml`/`.yml`** must be a mapping with a `tests` list. The response has
+  `mode: "parse_only"`, `suite`, `total`, `passed: 0`, `failed: 0`, and
+  `results` (each test with `status: "parsed"`) when `verbose`. To run the
+  suite, use pytest; see [YAML Tests](yaml-tests.md).
+- Any other suffix, including a directory, is an error.
 
 ```json
 {
   "name": "mltk_test",
-  "arguments": {
-    "suite_path": "tests/model_quality.yaml",
-    "verbose": false
-  }
+  "arguments": {"suite_path": "tests/test_model.py"}
 }
 ```
-
-**Response schema:**
-
-```json
-{
-  "status": "pass | fail | error",
-  "summary": "7 passed, 2 failed, 0 errors",
-  "passed": 7,
-  "failed": 2,
-  "errors": 0,
-  "duration_ms": 1840,
-  "assertions": [
-    {
-      "name": "assert_no_drift",
-      "status": "fail",
-      "metric": 0.34,
-      "threshold": 0.20,
-      "severity": "high",
-      "message": "Feature drift score 0.34 exceeds threshold 0.20"
-    },
-    {
-      "name": "assert_accuracy_above",
-      "status": "pass",
-      "metric": 0.91,
-      "threshold": 0.85
-    }
-  ],
-  "suggested_next_step": "2 failed. Call mltk_report to document findings, or mltk_list domain='drift'."
-}
-```
-
-!!! note "YAML suite format"
-    For test suite authoring, see [YAML Tests](yaml-tests.md). The MCP
-    tool accepts the same suite format used by the pytest plugin.
 
 ---
 
 ### `mltk_list`
 
-Browse the mltk assertion library filtered by text or domain. Returns
-assertion names, signatures, and usage hints. Use this when you are not
-sure which assertion to apply to a given ML problem.
+List the assertions mltk can import, with the first line of each docstring.
 
-**Parameters:**
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `filter_text` | `string` | `""` | Case-insensitive substring matched against the assertion name, module path and docstring |
+| `domain` | `string` | `""` | Matched the same way as `filter_text` |
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `filter_text` | `string` | No | Case-insensitive search across assertion names and descriptions. Example: `"drift"`, `"hallucination"`. |
-| `domain` | `string` | No | Domain filter. Values: `"data"`, `"model"`, `"nlp"`, `"cv"`, `"rag"`, `"safety"`, `"drift"`, `"bias"`, `"performance"`, `"behavioral"`. |
+When both are set, they are joined with a space and matched as one
+substring, so `filter_text="drift", domain="data"` looks for `"drift data"`
+and usually finds nothing. Set one of them. `domain` is not checked
+against a list of domains; it is only text to match.
 
-**Example call:**
+The response has `total`, `assertions` (each with `name`, `domain` — the
+category label, such as `Data Quality` or `LLM Evaluation` — and
+`description`) and `domains`, the category labels that had a match.
 
 ```json
 {
   "name": "mltk_list",
-  "arguments": {
-    "domain": "behavioral",
-    "filter_text": "consistency"
-  }
+  "arguments": {"filter_text": "drift"}
 }
 ```
-
-**Response schema:**
-
-```json
-{
-  "status": "ok",
-  "total": 7,
-  "assertions": [
-    {
-      "name": "assert_behavioral_consistency",
-      "domain": "behavioral",
-      "signature": "assert_behavioral_consistency(model_fn, prompts, threshold=0.9)",
-      "description": "Assert semantically equivalent prompts produce consistent outputs.",
-      "since": "v0.5.0",
-      "example": "assert_behavioral_consistency(model, paraphrase_set, threshold=0.85)"
-    }
-  ],
-  "suggested_next_step": "Add an assertion to a YAML suite and run mltk_test to validate."
-}
-```
-
-!!! tip "Discovery workflow"
-    Use `mltk_list` with no parameters to see the full assertion library
-    organized by domain. Combine with `filter_text` to narrow results
-    before writing a test suite.
 
 ---
 
 ### `mltk_eval`
 
-Execute an evaluation pipeline that cleanly separates prompting strategy
-(solver) from grading logic (scorer) against a dataset. Returns per-sample
-scores and aggregate metrics.
+Run an evaluation pipeline that separates the prompting strategy (solver)
+from the grading (scorer) on a dataset.
 
-**Parameters:**
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `dataset_path` | `string` | Yes | Path to a CSV or JSON dataset. Must have an `input` column; `target` column is optional for reference-based scorers. |
-| `scorer` | `string` | No | Scorer to apply. Values: `"exact_match"`, `"includes"`, `"pattern"`. Default: `"exact_match"`. An unsupported value refuses with a recoverable error — it is never silently replaced by a default. `"llm_judge"` is **not** available here; it needs a `judge_fn` callable, which cannot be passed over MCP (see below). |
-| `solver` | `string` | No | Prompting strategy. Values: `"generate"` (direct), `"chain_of_thought"`. Default: `"generate"`. An unsupported value refuses with a recoverable error — it is never silently replaced by a default. `"few_shot"` is **not** available here; it needs an examples list of `(input, output)` pairs, which cannot be passed over MCP (see below). |
-| `model_mode` | `string` | No | How the model under test is supplied. `"passthrough"` (default) echoes the prompt back — useful for validating a pipeline, not a model. `"module"` imports a callable. |
-| `model_ref` | `string` | No | Required when `model_mode="module"`, rejected otherwise. Format `package.module:callable_name`. The callable takes the prompt and returns the completion. |
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `dataset_path` | `string` | *(required)* | A CSV or JSON dataset with an `input` column; `target` is optional |
+| `scorer` | `string` | `"exact_match"` | `"exact_match"`, `"includes"` or `"pattern"`. An unsupported value is refused with a recoverable error — it is never replaced by a default. `"llm_judge"` is **not** available here; it needs a `judge_fn` callable (see below). |
+| `solver` | `string` | `"generate"` | `"generate"` or `"chain_of_thought"`. An unsupported value is refused the same way. `"few_shot"` is **not** available here; it needs a list of examples (see below). |
+| `model_mode` | `string` | `"passthrough"` | `"passthrough"` returns each prompt unchanged, which tests the pipeline, not a model. `"module"` imports a callable. |
+| `model_ref` | `string` | `""` | Required when `model_mode="module"`, rejected otherwise. Format `package.module:callable_name`. The callable takes the prompt and returns the completion. |
 
 **Enabling `model_mode="module"`**
 
@@ -448,271 +352,36 @@ imported, since importing executes the target's top-level code.
     `mltk_import` — into arguments at a call sink. Allowlist only modules
     you control.
 
-**Example call:**
-
 ```json
 {
   "name": "mltk_eval",
   "arguments": {
     "dataset_path": "data/qa_eval.csv",
-    "scorer": "exact_match",
-    "solver": "chain_of_thought"
+    "scorer": "includes",
+    "solver": "chain_of_thought",
+    "model_mode": "module",
+    "model_ref": "myorg.models.qa:answer"
   }
 }
 ```
 
-**Response schema:**
+The response has:
 
-```json
-{
-  "status": "pass | fail",
-  "summary": "ExactMatch accuracy: 0.82 (threshold: 0.80) — PASS",
-  "metrics": {
-    "ExactMatchScorer/accuracy": 0.82,
-    "ExactMatchScorer/passed_samples": 41,
-    "ExactMatchScorer/total_samples": 50
-  },
-  "errors": {
-    "ExactMatchScorer": {"errored": 0, "n_valid": 50, "error_rate": 0.0}
-  },
-  "solver": "chain_of_thought",
-  "scorer": "exact_match",
-  "dataset_path": "data/qa_eval.csv",
-  "duration_ms": 3200,
-  "failed_samples": [
-    {
-      "input": "What year was the model trained?",
-      "target": "2024",
-      "output": "2023",
-      "score": 0.0
-    }
-  ],
-  "suggested_next_step": "Review failed samples. Use mltk_list domain='nlp' for more assertion options."
-}
-```
+- `metrics`: per scorer, `<Scorer>/accuracy` (the fraction of samples
+  scoring at least 0.5) and `<Scorer>/mean`, for example
+  `"IncludesScorer/accuracy": 0.82`
+- `errors`: per scorer, the errored samples and error rate
+- `sample_count`, `duration_ms`
+- `solver`, `scorer`: the names that ran
+- `model_mode`, `model` (`identity_passthrough`, or the `model_ref`) and
+  `model_ref`
 
-!!! note "Eval pipeline architecture"
-    For a deeper explanation of how solvers and scorers compose, see
-    [Solver/Scorer Evaluation Pipeline](eval-pipeline.md).
+There is no pass/fail verdict and no threshold; compare `metrics` with your
+own bar, or use `EvalTask.to_test_result()` from Python.
 
----
-
-### `mltk_dataset`
-
-Retrieve metadata, quality metrics, and a sample preview for a named
-dataset registered in the mltk dataset registry or discoverable at a given
-path.
-
-**Parameters:**
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `name` | `string` | Yes | Registry dataset name or an absolute path to a CSV, JSON, or Parquet file. |
-| `version` | `string` | No | Version tag for registry datasets. Defaults to the latest version. |
-
-**Example call:**
-
-```json
-{
-  "name": "mltk_dataset",
-  "arguments": {
-    "name": "mmlu",
-    "version": "1.0.0"
-  }
-}
-```
-
-**Response schema:**
-
-```json
-{
-  "status": "ok",
-  "name": "mmlu",
-  "version": "1.0.0",
-  "row_count": 14042,
-  "columns": ["input", "target", "subject", "split"],
-  "quality": {
-    "null_rate": 0.0,
-    "duplicate_rate": 0.002,
-    "schema_valid": true
-  },
-  "sample_rows": [
-    {
-      "input": "What is the derivative of sin(x)?",
-      "target": "cos(x)",
-      "subject": "calculus"
-    }
-  ],
-  "source": "registry",
-  "suggested_next_step": "Pass this dataset_path to mltk_eval to run an evaluation pipeline."
-}
-```
-
----
-
-### `mltk_report`
-
-Generate a structured test report in HTML or JSON format from raw
-assertion results. Suitable for sharing with stakeholders, attaching to
-PRs, or storing as CI artifacts.
-
-**Parameters:**
-
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `title` | `string` | Yes | Report heading. Example: `"Pre-deployment quality check — v2.4.1"`. |
-| `description` | `string` | No | Free-text description of what was tested. Included in the report header. |
-| `results_json` | `string` | Yes | Serialized JSON results from `mltk_test` or `mltk_eval`. |
-
-**Example call:**
-
-```json
-{
-  "name": "mltk_report",
-  "arguments": {
-    "title": "Drift check — train vs production",
-    "description": "Weekly regression against the February production baseline.",
-    "results_json": "{\"status\": \"fail\", \"passed\": 5, \"failed\": 2, ...}"
-  }
-}
-```
-
-**Response schema:**
-
-```json
-{
-  "status": "ok",
-  "report_path": "mltk-reports/drift-check-2026-04-02.html",
-  "format": "html",
-  "sections": ["summary", "passed_assertions", "failed_assertions", "metadata"],
-  "assertion_count": 7,
-  "generated_at": "2026-04-02T14:22:01Z",
-  "suggested_next_step": "Open the report in a browser or attach it to your PR as a CI artifact."
-}
-```
-
-!!! note "Report formats"
-    By default, `mltk_report` generates HTML. To request JSON output,
-    include `"format": "json"` in the `results_json` payload's `options`
-    field. See [Report API](report.md) for the full format spec.
-
----
-
-## Response Format
-
-Every tool response follows a consistent envelope:
-
-```json
-{
-  "status": "pass | fail | warn | ok | error",
-  "summary": "One-sentence human-readable summary",
-  "[domain-specific fields]": "...",
-  "duration_ms": 420,
-  "suggested_next_step": "Call X with Y to ..."
-}
-```
-
-### Status values
-
-| Value | Meaning |
-|-------|---------|
-| `"pass"` | All assertions passed or scan found no issues |
-| `"fail"` | One or more assertions failed or findings exceed thresholds |
-| `"warn"` | Issues found below failure thresholds — attention recommended |
-| `"ok"` | Non-assertion tool completed successfully (list, dataset info, report) |
-| `"error"` | Tool execution encountered a runtime error |
-
-### `suggested_next_step`
-
-When a natural follow-up action exists, the response includes a
-`suggested_next_step` string. This field is designed to guide agent
-chaining — the agent reads it and decides whether to invoke the next tool
-without requiring external workflow instructions.
-
-Example chain guided entirely by `suggested_next_step`:
-
-```
-mltk_scan → "Run mltk_test with tests/quality.yaml"
-mltk_test → "2 assertions failed. Call mltk_report to document findings."
-mltk_report → "Open mltk-reports/report.html or attach to PR."
-```
-
-### Error responses
-
-Tool execution errors use `isError: true` in the MCP protocol response,
-with a structured body:
-
-```json
-{
-  "status": "error",
-  "error": "File not found: data/train.csv — verify the path is correct and readable.",
-  "recoverable": true,
-  "suggested_action": "Check the path exists relative to the project root, or use an absolute path.",
-  "example": "mltk_scan(path='/absolute/path/to/data/train.csv')"
-}
-```
-
-!!! important "Error design principle"
-    Error messages are injected back into the agent's context window. They
-    are instructions for recovery, not diagnostics for humans. Stack traces
-    and internal paths are never included. Every error that can be retried
-    sets `recoverable: true` and includes `suggested_action`.
-
----
-
-## Agent Workflows
-
-### Workflow 1: Scan → Test → Report
-
-The standard ML quality gate workflow. Use this before deploying a model
-or merging a data pipeline change.
-
-```
-Agent: "Run a full quality check on the model training pipeline."
-
-1. mltk_scan(path=".")
-   → status: "warn", 2 medium findings
-
-2. mltk_test(suite_path="tests/", verbose=false)
-   → status: "fail", 5 passed, 2 failed
-
-3. mltk_report(
-     title="Pre-merge quality check",
-     results_json=<output of step 2>
-   )
-   → report_path: "mltk-reports/pre-merge-2026-04-02.html"
-```
-
-The agent follows this chain naturally because each tool's
-`suggested_next_step` points to the next action.
-
----
-
-### Workflow 2: Discover → Evaluate
-
-Use this when you are unsure which assertions to apply to a new model type.
-The agent browses the library first, then runs a targeted evaluation.
-
-```
-Agent: "I have a RAG pipeline. What should I test?"
-
-1. mltk_list(domain="rag")
-   → 12 assertions found: assert_retrieval_precision,
-     assert_answer_faithfulness, assert_citation_coverage, ...
-
-2. mltk_eval(
-     dataset_path="data/rag_eval.csv",
-     scorer="exact_match",
-     solver="chain_of_thought"
-   )
-   → metrics: {"ExactMatchScorer/accuracy": 0.74}
-   → status: "fail" (threshold: 0.80)
-```
-
-Judge-scored evaluation and few-shot prompting are not reachable from
-`mltk_eval`: `LLMJudgeScorer` takes a `judge_fn` callable and
-`FewShotSolver` takes an examples list, while every MCP parameter is a
-string. Run them from Python instead:
+Judge-scored evaluation and few-shot prompting need Python, because
+`LLMJudgeScorer` takes a `judge_fn` callable and `FewShotSolver` takes a
+list of examples:
 
 ```python
 from mltk.eval import ChainOfThoughtSolver, FewShotSolver, LLMJudgeScorer
@@ -728,131 +397,277 @@ result = task.run(my_model)
 ```
 
 For few-shot prompting, swap the solver for
-`FewShotSolver(examples=[("2+2", "4"), ("3+3", "6")])`.
+`FewShotSolver(examples=[("2+2", "4"), ("3+3", "6")])`. See
+[Solver/Scorer Evaluation Pipeline](eval-pipeline.md).
 
 ---
 
-### Workflow 3: Dataset Quality Gate
+### `mltk_dataset`
 
-Use before training to catch data problems early. Combines `mltk_dataset`
-for a metadata snapshot with `mltk_scan` for deep quality analysis.
+Show a dataset saved in the local dataset registry.
 
-```
-Agent: "Check data quality before we kick off training."
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `name` | `string` | *(required)* | Registry dataset name (not a file path) |
+| `version` | `string` | `""` | Version to show; empty means the latest |
 
-1. mltk_dataset(name="data/train.parquet")
-   → quality: {null_rate: 0.12, duplicate_rate: 0.03}
-   → suggested_next_step: "Run mltk_scan for detailed findings."
+The registry lives in `~/.mltk/datasets/`, or in `MLTK_DATASET_DIR` when
+that is set. Datasets get there through `DatasetRegistry.save()` or
+`mltk_import` with `register=true`.
 
-2. mltk_scan(path="data/train.parquet", scanners=["data", "schema"])
-   → status: "fail"
-   → findings: [
-       {severity: "high", code: "DATA_NULL_RATE_HIGH",
-        message: "Column 'label' has 12% null values"}
-     ]
-```
+The response has `info` (`name`, `version`, `card`), `quality`
+(`sample_count`, `target_coverage`, `duplicate_rate` of the inputs,
+`categories`, and the first 16 characters of the `fingerprint`) and
+`versions`. An unknown name is an error that lists the registered names.
 
----
-
-### Workflow 4: Behavioral Consistency Regression
-
-Use after model updates to confirm outputs remain stable across
-semantically equivalent prompts, with mltk's behavioral consistency assertions.
-
-```
-Agent: "Check that the model update didn't break behavioral consistency."
-
-1. mltk_list(domain="behavioral")
-   → assert_behavioral_consistency, assert_output_stability,
-     assert_prompt_sensitivity, assert_semantic_equivalence, ...
-
-2. mltk_test(suite_path="tests/behavioral_regression.yaml")
-   → status: "pass", 4 assertions passed
-
-3. mltk_report(title="Behavioral regression — post-update")
-   → report_path: "mltk-reports/behavioral-regression.html"
+```json
+{
+  "name": "mltk_dataset",
+  "arguments": {"name": "support-qa", "version": ""}
+}
 ```
 
 ---
 
-### Agent Dialog Example
+### `mltk_report`
 
-Here is a realistic end-to-end agent session using the MCP server in
-Claude Code:
+Format results as a Markdown report and return it as text.
 
-**User:** Scan my project and test it with our standard suite. If anything
-fails, generate a report and explain what needs fixing.
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `title` | `string` | *(required)* | Report heading |
+| `description` | `string` | `""` | What was tested; added under the heading |
+| `results_json` | `string` | `""` | A JSON object or list of objects |
 
-**Agent (internal):** I'll start with a scan to identify any issues.
+Each result counts as passed when it has a true `passed` field or
+`"status": "ok"`. Its line shows `name` and `message` (or `error`). The
+response has `report_text` (Markdown with a summary table and one line per
+result) and `summary` (`"5 results: 4 passed, 1 failed"`). Nothing is
+written to disk.
 
-```
-> mltk_scan(path=".")
-```
-
-```json
-{
-  "status": "warn",
-  "summary": "1 medium finding detected",
-  "findings": [{
-    "scanner": "data",
-    "severity": "medium",
-    "code": "DATA_CLASS_IMBALANCE",
-    "message": "Class 'negative' has only 8.3% representation (threshold: 15%)"
-  }],
-  "suggested_next_step": "Run mltk_test to validate assertions against these findings."
-}
-```
-
-**Agent (internal):** Scan found a class imbalance warning. Now running the
-test suite.
-
-```
-> mltk_test(suite_path="tests/", verbose=true)
-```
+`results_json` is not unpacked: passing a whole `mltk_test` response gives
+one result, which counts as passed because its `status` is `"ok"`. Pass a
+list of per-test objects to get one line per test.
 
 ```json
 {
-  "status": "fail",
-  "summary": "6 passed, 1 failed",
-  "assertions": [
-    {
-      "name": "assert_class_balance",
-      "status": "fail",
-      "metric": 0.083,
-      "threshold": 0.15,
-      "message": "Class imbalance ratio 0.083 below threshold 0.15"
-    }
-  ],
-  "suggested_next_step": "Call mltk_report to document the failure for your team."
+  "name": "mltk_report",
+  "arguments": {
+    "title": "Pre-merge quality check",
+    "results_json": "[{\"name\": \"test_drift\", \"passed\": false, \"message\": \"PSI 0.31 > 0.2\"}]"
+  }
 }
 ```
 
-**Agent (internal):** One assertion failed. Generating a report.
+---
 
-```
-> mltk_report(
-    title="Pre-training data quality check",
-    description="Automated scan + test before training run.",
-    results_json="..."
-  )
-```
+### `mltk_suggest`
+
+Return the fix suggestions already attached to one finding. It generates
+nothing; a finding without `suggested_fixes` gets an empty list.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `finding_json` | `string` | *(required)* | One finding object, as in a scan report's `findings` list |
+| `category` | `string` | `""` | Keep only fixes of this category: `code`, `config`, `data` or `process` |
+| `max_results` | `integer` | `5` | At most this many, clamped to 1–50 |
+
+The response has `suggestions` (each with `category`, `title`,
+`description`, `confidence` and `code_snippet`), `total` and
+`filtered_by`. A JSON list instead of one object is an error.
+
+---
+
+### `mltk_experiment`
+
+Rank one finding's fix suggestions with a fixed heuristic. Nothing is run.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `finding_json` | `string` | *(required)* | One finding object with `suggested_fixes` |
+| `rank_by` | `string` | `"passed"` | `"passed"` (confidence first), `"delta"` (category first) or `"composite"`; any other value ranks as `"passed"` |
+| `max_results` | `integer` | `5` | At most this many, clamped to 1–50 |
+| `sandbox` | `boolean` | `false` | `true` is refused: a finding passed as JSON carries no assertion that could be re-run to confirm a fix |
+
+Each fix is scored from its confidence (`high` 3, `medium` 2, `low` 1), its
+category (`code` 4, `config` 3, `data` 2, `process` 1) and whether it has a
+code snippet; `score` is `0.4 × confidence + 0.3 × category + 0.3 ×
+snippet`. The response has `ranked_fixes` (each fix with `score` and
+`rank`), `total` and `strategy`.
+
+---
+
+### `mltk_workflow`
+
+Return the recommended tool order. It takes no parameters.
+
+The response has `pipeline` (tool sequences for critical, medium and low
+severity findings, and for evaluation and test runs), a `decision_tree`
+string and `tool_count` (13). Agents can call it first to plan.
+
+---
+
+### `mltk_create_pr`
+
+Create a branch with a fix applied, push it and open a GitHub pull request.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `finding_json` | `string` | *(required)* | The finding being fixed |
+| `fix_json` | `string` | *(required)* | One fix suggestion (`category`, `title`, `description`, `confidence`, `code_snippet`) |
+| `repo` | `string` | *(required)* | `owner/name` |
+| `base_branch` | `string` | `"main"` | Branch to open the pull request against |
+| `draft` | `boolean` | `true` | Open as a draft |
+
+It needs the `git` CLI, a working directory inside a git repository and a
+`GITHUB_TOKEN` environment variable. The response has `url`, `branch`,
+`number` and `draft`. When creating the pull request raises a
+`RuntimeError` (for example, a failed push), the error includes
+`fallback_parameters: {"tool": "mltk_create_issue"}`.
+
+---
+
+### `mltk_create_issue`
+
+Open an issue for a finding, skipping it when a matching issue exists.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `finding_json` | `string` | *(required)* | The finding |
+| `tracker` | `string` | `"github"` | `"github"`, `"jira"`, `"asana"` or `"linear"` |
+| `project` | `string` | `""` | Project key or ID: required for Jira and Asana, used by Linear when `team_id` is missing, ignored for GitHub |
+| `config_json` | `string` | `"{}"` | Tracker credentials (below) |
+| `pr_url` | `string` | `""` | A pull request to link to the new issue |
+
+`config_json` keys:
+
+| Tracker | Keys |
+|---------|------|
+| GitHub | `{"repo": "owner/name", "token": "..."}` |
+| Jira | `{"url": "https://...", "email": "...", "token": "..."}` |
+| Asana | `{"token": "...", "workspace_gid": "..."}` |
+| Linear | `{"api_key": "...", "team_id": "..."}` |
+
+The response has `issue_key`, `issue_url` and `linked_pr`. Both issue
+fields are `null` when deduplication skipped the issue.
+
+!!! warning "Credentials"
+    `config_json` carries tokens as a tool argument, so they pass through
+    the agent's context. Prefer a token with the narrowest scope the
+    tracker allows.
+
+---
+
+### `mltk_container_scan`
+
+Scan a container image for vulnerabilities and secrets with Trivy.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `image` | `string` | *(required)* | Image reference, such as `"alpine:3.18"` |
+| `max_critical` | `integer` | `0` | Most CRITICAL CVEs allowed |
+| `max_high` | `integer` | `0` | Most HIGH CVEs allowed |
+
+It runs `assert_container_vulnerabilities` and `assert_no_secrets_in_image`
+and needs `pip install "mlspec[container]"` and Trivy. An image over the
+limits is still `"status": "ok"`; read `passed`. The response has `image`,
+`passed`, and `vulnerabilities` and `secrets`, each with `passed`,
+`message` and `details`. See [Container Scanning](../guides/container-scanning.md).
+
+---
+
+### `mltk_import`
+
+Import a dataset, map its columns, classify the task and generate a pytest
+scaffold. Needs `pip install "mlspec[importer]"`.
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `source` | `string` | *(required)* | A local CSV/JSON/Parquet file or a HuggingFace dataset id |
+| `split` | `string` | `""` | Split for a HuggingFace source |
+| `input_column` | `string` | `""` | Force this column to the input role |
+| `target_column` | `string` | `""` | Force this column to the target role |
+| `name` | `string` | `""` | Dataset name; defaults to the file stem |
+| `golden_path` | `string` | `""` | Golden/reference file to bind (CSV/TSV/JSON/JSONL) |
+| `golden_target_column` | `string` | `""` | Golden column with the reference answer; required with `golden_path` |
+| `golden_key` | `string` | `""` | Sample-side join key (`"input"` or a metadata field); empty joins by row order |
+| `golden_key_column` | `string` | `""` | Golden-side key column, when it differs from `golden_key` |
+| `judge` | `boolean` | `false` | Emit an LLM-judge test for samples with no golden answer (needs `golden_path`) |
+| `register` | `boolean` | `false` | Save the dataset to the registry after a blocking quality gate |
+| `output_path` | `string` | `""` | Write the generated pytest file here; otherwise it is only returned |
+
+The response has `mapping_preview`, `task_type`, `dataset_name`,
+`sample_count`, `assertion_count`, `generated_code`, `file_written`, and,
+when used, `golden_binding` and `registration` (`saved`,
+`quality_passed`, `reason`, `path`). A dataset with no column that can be
+the input is an error that suggests `input_column`. See
+[Smart Dataset Importer](dataset-importer.md).
+
+---
+
+## Errors
+
+A tool that fails returns a JSON string, not a protocol-level error:
 
 ```json
 {
-  "status": "ok",
-  "report_path": "mltk-reports/pre-training-2026-04-02.html"
+  "status": "error",
+  "error": "Path not found: data/train.csv",
+  "recoverable": true,
+  "suggested_action": "Provide a valid path."
 }
 ```
 
-**Agent:** The scan and test are complete. One assertion failed:
+Every error the server returns sets `recoverable: true`.
+`mltk_create_pr` adds `fallback_parameters` when an issue is the better
+next step. An unexpected exception is logged to stderr with its traceback;
+the response carries only the exception message.
 
-- `assert_class_balance` — the negative class is only 8.3% of your
-  training data (minimum: 15%). This will likely cause the model to
-  under-predict that class.
+---
 
-Recommended fix: oversample the negative class or apply class weights
-during training. A report has been saved to
-`mltk-reports/pre-training-2026-04-02.html`.
+## Agent Workflows
+
+### Find assertions, then evaluate
+
+```
+1. mltk_list(filter_text="faithfulness")
+   → assert_faithfulness, assert_summary_faithfulness, ...
+
+2. mltk_eval(dataset_path="data/rag_eval.csv", scorer="includes",
+             model_mode="module", model_ref="myorg.models.rag:answer")
+   → metrics: {"IncludesScorer/accuracy": ..., "IncludesScorer/mean": ...}
+
+3. mltk_report(title="RAG eval", results_json=...)
+   → report_text (Markdown)
+```
+
+### From a scan report to a fix
+
+```
+1. mltk scan-model ... --export-json reports/scan.json   (CLI, outside MCP)
+
+2. mltk_scan(path="reports/scan.json")
+   → findings, suggested_next_step by worst severity
+
+3. mltk_suggest(finding_json=<one finding>)
+   → the fixes attached to that finding
+
+4. mltk_experiment(finding_json=<same finding>, rank_by="composite")
+   → ranked_fixes
+
+5. mltk_create_pr(finding_json=..., fix_json=<top fix>, repo="org/repo")
+   or mltk_create_issue(finding_json=..., tracker="github", config_json=...)
+```
+
+### Run tests and report
+
+```
+1. mltk_test(suite_path="tests/test_model.py", verbose=true)
+   → passed, failed, exit_code, output
+
+2. mltk_report(title="Model tests", results_json=<per-test objects>)
+   → report_text
+```
 
 ---
 
@@ -860,14 +675,15 @@ during training. A report has been saved to
 
 ### Environment variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `MLTK_LOG_LEVEL` | `"WARNING"` | Log level for stderr output. Values: `"DEBUG"`, `"INFO"`, `"WARNING"`, `"ERROR"`. |
-| `MLTK_REPORT_DIR` | `"mltk-reports"` | Output directory for `mltk_report`. Created on first use. |
-| `MLTK_SCAN_TIMEOUT` | `"60"` | Maximum seconds a single scanner may run before timing out. |
-| `MLTK_DATASET_REGISTRY` | `""` | Path to a local dataset registry YAML for named lookups. |
+| Variable | Default | Used by | Description |
+|----------|---------|---------|-------------|
+| `MLTK_MCP_ROOTS` | the working directory | path-taking tools | Allowed roots, separated by `os.pathsep` (see [Path access](#path-access)) |
+| `MLTK_MCP_UNRESTRICTED` | unset | path-taking tools | `1`, `true`, `yes` or `on` turns the path check off |
+| `MLTK_MCP_MODEL_MODULES` | unset | `mltk_eval` | Comma-separated module prefixes that `model_mode="module"` may import |
+| `MLTK_DATASET_DIR` | `~/.mltk/datasets` | `mltk_dataset`, `mltk_import` | Dataset registry directory |
+| `GITHUB_TOKEN` | unset | `mltk_create_pr` | Token for the GitHub REST API |
 
-Set these in the `env` block of your `.mcp.json`:
+Set them in the `env` block of your `.mcp.json`:
 
 ```json
 {
@@ -877,70 +693,39 @@ Set these in the `env` block of your `.mcp.json`:
       "command": "python",
       "args": ["-m", "mltk.mcp"],
       "env": {
-        "MLTK_LOG_LEVEL": "INFO",
-        "MLTK_REPORT_DIR": "ci-reports"
+        "MLTK_MCP_ROOTS": "/home/me/project",
+        "MLTK_MCP_MODEL_MODULES": "myorg.models"
       }
     }
   }
 }
 ```
 
-### Transport modes
+### Transport
 
-The server defaults to **stdio** for local use. A Streamable HTTP mode is
-available for remote deployments:
-
-```bash
-# Start as an HTTP server on port 8080
-python -m mltk.mcp --transport http --port 8080
-```
-
-Remote HTTP config in `.mcp.json`:
-
-```json
-{
-  "mcpServers": {
-    "mltk-remote": {
-      "type": "http",
-      "url": "http://your-server:8080/mcp"
-    }
-  }
-}
-```
-
-!!! note "Transport selection"
-    Use stdio for all local development and CI environments. Streamable
-    HTTP is intended for team-shared deployments where multiple users
-    connect to a single mltk instance. SSE transport is deprecated as of
-    MCP spec version 2025-03-26 and is not supported.
+The server runs only over stdio (`python -m mltk.mcp`). There is no HTTP
+mode.
 
 ### Logging
 
-All server logs go to **stderr**, never stdout. Stdout is the JSON-RPC
-transport channel — any writes there corrupt the protocol stream. Log
-output from the server is visible in the MCP client's server log panel
-(Claude Code: **Output → MCP**; Cursor: **Settings → Tools & MCP**).
+The server writes its diagnostics, including tracebacks of unexpected
+errors, to **stderr**. Stdout carries the JSON-RPC stream, so nothing else
+is written there. Your MCP client shows stderr in its server log.
 
 ---
 
 ## Agent-integration design
 
-The tools return agent-native JSON, including a `suggested_next_step`, so an
-agent never has to write Python scripts, parse unstructured output, or
-manage subprocess lifecycles to run assertions.
-
-The agent-integration architecture follows best practices documented in
-arXiv:2602.14878 ("MCP Tool Descriptions Are Smelly!", Feb 2026): tool
-descriptions prioritize the three highest-impact components — purpose,
-parameters, and returns — and avoid over-augmentation that degrades agent
-performance.
+Tool descriptions follow arXiv:2602.14878 ("MCP Tool Descriptions Are
+Smelly!", Feb 2026): they state the purpose, the parameters and what comes
+back, and keep examples out of the descriptions.
 
 ---
 
 ## Research Citations
 
-The design of this server is grounded in published MCP research and
-production deployment patterns:
+The design of this server draws on published MCP research and deployment
+guides:
 
 | Source | Finding Applied |
 |--------|----------------|
@@ -949,21 +734,21 @@ production deployment patterns:
 | arXiv:2512.24565 — "MCPAgentBench" (Dec 2025) | Description clarity + flat schemas are primary agent-performance predictors. |
 | [Block Engineering Playbook](https://engineering.block.xyz) | JSON over prose; `status` at response root; verb-first tool names. |
 | [Alpic AI Engineering Blog](https://alpic.ai) | Error messages as agent instructions: specific + recoverable flag + action. |
-| [MCP Spec 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25) | `isError: true` for tool failures; JSON-RPC errors for protocol only. |
-| [Claude Code MCP Docs](https://code.claude.com/docs/en/mcp) | `.mcp.json` scope, `--scope user` CLI, Tool Search lazy-loading behavior. |
-| [Cursor MCP Docs](https://docs.cursor.com/context/model-context-protocol) | 40-tool hard limit; `"mcpServers"` root key required. |
+| [MCP Spec 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25) | stdio transport and the tool-call message format. |
+| [Claude Code MCP Docs](https://code.claude.com/docs/en/mcp) | `.mcp.json` scope and the `--scope user` CLI. |
+| [Cursor MCP Docs](https://docs.cursor.com/context/model-context-protocol) | The tool limit; `"mcpServers"` root key required. |
 
 ---
 
 ## Related Pages
 
-- [CLI Reference](cli.md) — `mltk serve --mcp` and other CLI flags
-- [YAML Tests](yaml-tests.md) — authoring suites consumed by `mltk_test`
+- [YAML Tests](yaml-tests.md) — the suite format `mltk_test` parses
 - [Solver/Scorer Evaluation Pipeline](eval-pipeline.md) — the pipeline
   behind `mltk_eval`
-- [Report API](report.md) — full report format options
+- [Smart Dataset Importer](dataset-importer.md) — the pipeline behind
+  `mltk_import`
 - [MCP Evaluation Research](mcp-evaluation.md) — how to test MCP servers
   using mltk assertions
-- [Scan API](scan.md) — scanner documentation referenced by `mltk_scan`
-- [Assertion Index](assertion-index.md) — full assertion catalog browsable
-  via `mltk_list`
+- [Scan API](scan.md) — the scanners behind the reports `mltk_scan` reads
+- [Assertion Index](assertion-index.md) — the assertions `mltk_list`
+  returns
