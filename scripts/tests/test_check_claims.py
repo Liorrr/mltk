@@ -815,6 +815,34 @@ def test_plain_comment_does_not_hide_a_claim(tmp_path):
                 tmp_path) == []
 
 
+@pytest.mark.parametrize("text", [
+    "The Rust backend is 50x f&#8203;aster on 1M floats.\n",  # zero-width entity
+    "The Rust backend is 50x f​aster on 1M floats.\n",  # zero-width space
+    "The Rust backend is 50x f­aster on 1M floats.\n",  # soft hyphen
+    "The Rust backend is 50x f<b></b>aster on 1M floats.\n",  # empty inline tag
+    "The Rust backend is 50x <span>faster</span> on 1M floats.\n",
+    "The Rust backend is 50&#120; faster on 1M floats.\n",  # "&#120;" is "x"
+])
+def test_invisible_markup_does_not_hide_a_claim(text, tmp_path):
+    """The check reads what a reader sees: entities, tags and invisible characters."""
+    assert rules_by_line(scan(text, tmp_path)) == {(1, SPEED)}
+
+
+def test_decoded_control_characters_cannot_forge_a_bound_marker(tmp_path):
+    make_registry(tmp_path)
+    forged = "The fallback took &#1;2.4 to 5.9&#2; times as long.\n"
+    assert rules_by_line(scan(forged, tmp_path)) == {(1, SPEED)}
+    assert scan(KS, tmp_path) == []  # the real marker still binds
+
+
+def test_visible_markup_look_alikes_pass(tmp_path):
+    """Mirror: entities and tags that render as ordinary text stay ordinary."""
+    assert scan("Use `a &lt; b` and <kbd>Ctrl</kbd>+<kbd>C</kbd>; R&amp;D notes.\n",
+                tmp_path) == []
+    assert rules_by_line(scan("| Texts | regex |\n|---|---|\n| 10 | ~1ms |\n", tmp_path)) == {
+        (3, SPEED)}
+
+
 @pytest.mark.parametrize("evidence", [
     f"([run]({RESULTS_URL}))",
     "([run](https://github.com/Liorrr/mltk/blob/v0.18.0/benchmarks/results/run.json))",

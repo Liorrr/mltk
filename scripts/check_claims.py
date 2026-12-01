@@ -41,9 +41,11 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import html
 import re
 import subprocess
 import sys
+import unicodedata
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PurePosixPath
@@ -194,6 +196,10 @@ _CLOSE = "\x02"
 _SENTINELS = {_OPEN_RESULTS: claims.RESULTS, _OPEN_DATED: claims.DATED}
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _COMMENT = re.compile(r"<!--[^\n]*?-->")
+_SENTINEL_SPLIT = re.compile("([\x01\x02\x04])")
+# An inline HTML tag ("<b>", "</span>", "<br/>"): a letter right after "<", so a
+# bound such as "<1ms" or "< 2 min" is text, not a tag.
+_INLINE_TAG = re.compile(r"</?[A-Za-z][\w-]*(?:\s[^<>\n]*)?/?>")
 
 _LEADING_MARKUP = re.compile(r"^\s*(?:(?:#+|>+|[-*+]|\d+[.)])\s+|#+(?=\S))*")
 _SENTENCE_END = re.compile(r"(?<=[.!?:;])\s+")
@@ -301,6 +307,30 @@ def _bind_markers(text: str, path: str, bound: dict[str, tuple[str, str]]) -> st
             pieces.append(marker.body)
         position = marker.end
     return "".join(pieces) + text[position:]
+
+
+def _visible(line: str, *, markdown: bool) -> str:
+    """The line as a reader sees it, so markup cannot split a flagged phrase.
+
+    Drops invisible format characters (zero-width space, soft hyphen, ...)
+    everywhere. In Markdown it also decodes HTML entities ("f&#8203;aster")
+    and drops inline tags ("f<b></b>aster"). Sentinels pass through untouched,
+    and a control character produced by decoding ("&#1;") is dropped, so text
+    cannot forge a bound marker.
+    """
+    pieces = []
+    for piece in _SENTINEL_SPLIT.split(line):
+        if piece in _SENTINELS or piece == _CLOSE:
+            pieces.append(piece)
+            continue
+        if markdown:
+            piece = html.unescape(_INLINE_TAG.sub("", piece))
+            piece = _INLINE_TAG.sub("", piece)
+        pieces.append("".join(
+            " " if char in "\r\n\t" else char for char in piece
+            if unicodedata.category(char) not in {"Cf", "Cc"} or char in "\r\n\t"
+        ))
+    return "".join(pieces)
 
 
 def _unbind(text: str, state: str = "") -> tuple[str, list[str], str]:
@@ -520,7 +550,10 @@ def scan_text(
     # A one-line HTML comment is invisible, so it must not split a phrase:
     # "8.0<!-- x --> times as long" reads "8.0 times as long". Comments that span
     # lines stay in the text (an unclosed "<!--" must not hide the prose after it).
-    lines = _COMMENT.sub("", _bind_markers(text, path, bound)).splitlines()
+    lines = [
+        _visible(line, markdown=path.endswith(".md"))
+        for line in _COMMENT.sub("", _bind_markers(text, path, bound)).splitlines()
+    ]
     if path == "CHANGELOG.md":
         lines = _unreleased_only(lines)
     findings: list[Finding] = []
