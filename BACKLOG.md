@@ -99,18 +99,6 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 - [x] pyproject extras: `mltk[container]`, `mltk[metrics]` (both in `mltk[all]`)
 - [ ] v0.12.0 PyPI publish — separate release PR after soak on master
 
-### PyPI Name Claim — PEP 541 (A2-quiet, started 2026-04-25)
-- [ ] **Week 0**: Send first outreach email to manan.shah.777@gmail.com (see `audit/pypi-claim/email-template.md`)
-- [ ] **Week 0**: Configure Trusted Publisher on TestPyPI: project `mlspec`, owner `Liorrr`, repo `mltk`, workflow `release.yml`
-- [ ] **Week 0**: Create GitHub Actions environment `test-pypi` in repo settings
-- [ ] **Week 0**: Capture archive.org snapshots (github.com/mananshah99/mltk 404 + TestPyPI page)
-- [ ] **Week 2**: Second outreach email
-- [ ] **Week 4**: Third outreach email
-- [ ] **Week 6**: File pypi-support issue (see `audit/pypi-claim/issue-body.md`)
-- [ ] **Week 16 deadline (2026-08-15)**: If no PSF decision → switch to Path B (full rename to ml-test-kit everywhere)
-- [ ] If claim granted → `mlspec` becomes deprecation alias for `mltk`, docs updated to `pip install mltk`
-- [ ] If claim denied → `mlspec` becomes primary brand; decide whether to unify import name too (see Obsidian `MLTK/PyPI Rename Plan.md`)
-
 ### S94 — Golden Data DB Connection / Gateway (PLANNED)
 - [ ] User-based DB connection or mltk gateway service for golden datasets
 - [ ] Helm chart for mltk server (deferred from S93)
@@ -415,8 +403,8 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 
 ### Dream-session candidates — proposed 2026-08-09
 *Generated from the 2026-08-08/09 session retrospective. Speculative; not committed. Positioning rationale lives in the vault, not here.*
-- [ ] **Silent-fallback scanner / `assert_no_silent_fallback`** — detect the `map.get(key, DEFAULT)` shape where the *requested* key is later reported back as if honored. Live instance: `mltk_eval` accepts `scorer="llm_judge"` (documented in `docs/api/mcp-server.md`), silently runs `ExactMatchScorer`, and returns `"scorer": "llm_judge"`. Statically detectable; would be a 9th scanner. See GH issue
-- [ ] **Access-tier metadata + `mltk capabilities --access {closed,instrumented,open}`** — every assertion has an implicit observability precondition (black-box API vs logits vs weights). Annotate assertions with the tier they require, then answer "which assertions can I run against a closed API?". Shares the T0/T1/T2 vocabulary with Agent Trace Capture. Largest cost is annotating the assertion set, not the CLI. See GH issue
+- ~~**Silent-fallback scanner / `assert_no_silent_fallback`**~~ — closed as not planned (GH #17). The instance it was built around (`mltk_eval` accepting `scorer="llm_judge"`, running `ExactMatchScorer` and reporting `"scorer": "llm_judge"`) was fixed in #21: unknown or unavailable solver/scorer names are now refused. The remaining silent-coercion cases are tracked in GH #57.
+- [ ] **Access-tier metadata + `mltk capabilities --access {closed,instrumented,open}`** — every assertion has an implicit observability precondition (black-box API vs logits vs weights). Annotate assertions with the tier they require, then answer "which assertions can I run against a closed API?". Shares the T0/T1/T2 vocabulary with Agent Trace Capture. Largest cost is annotating the assertion set, not the CLI. See GH #18.
 - [ ] **Meta-evaluation family** — assertions that test the *premises* of an eval suite rather than the model: `assert_judge_correlates` (judge vs human labels), `assert_dataset_representative`, `assert_metric_discriminates` (does the metric separate known-good from known-bad?). Roadmap entry added
 - [ ] **Compliance evidence from captured traces** — a trace captured at a known clearance tier is an auditable artifact ("control X tested, at this access level, on this date, with this evidence"). Composes Agent Trace Capture with Compliance Drift Auto-Sync; neither item delivers it alone. Roadmap entry added
 
