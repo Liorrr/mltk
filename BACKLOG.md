@@ -230,6 +230,9 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 
 ## BACKLOG (not yet scheduled)
 
+### Contributor tooling — 2026-12-01
+- [x] **Delegated changes are checked before they are accepted, and PR work can be logged.** `scripts/check_worker.py` checks owned paths, test runs for changed packages and the worker report block; the opt-in `scripts/agent_ledger.py` records implementation, review and fix passes, and `scripts/preflight.py open` adds a row when `MLTK_LEDGER_DIR` is set (this change).
+
 ### Follow-ups from the claims check — found 2026-12-01
 - [x] **Unbacked performance and comparison claims in public text.** Removed from the README, docs, docstrings and the demo; `scripts/check_claims.py` in the `docs-freshness` job keeps them out (this change).
 - [x] **Benchmark harness.** `bench_drift.py` and `bench_pii.py` run the Rust and fallback engines in one process; `bench_assertions.py` records outcomes; the non-required `Benchmarks` workflow benchmarks the released wheel; the first run is `benchmarks/results/2026-12-01-0.18.0-linux-x86_64.json`, and the README, data-drift and DevOps speed lines quote it (this change).

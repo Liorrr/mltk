@@ -33,7 +33,9 @@ COMMANDS = {
         ["python", "-m", "ruff", "check", "scripts/preflight.py",
          "scripts/tests/test_preflight.py", "scripts/check_claims.py",
          "scripts/tests/test_check_claims.py", "benchmarks/",
-         "scripts/tests/test_benchmarks.py"],
+         "scripts/tests/test_benchmarks.py", "scripts/agent_ledger.py",
+         "scripts/tests/test_agent_ledger.py", "scripts/check_worker.py",
+         "scripts/tests/test_check_worker.py", "scripts/tests/conftest.py"],
     ],
     "claim-regression": [["pytest", "tests/regression", "-q"]],
     "test": [
@@ -269,6 +271,44 @@ def open_pr(title: str, body_file: Path) -> None:
             "gh", "pr", "create", "--repo", evidence["repository"], "--base", "master",
             "--head", evidence["branch"], "--title", title, "--body-file", str(prepared),
         ])
+    record_pr_open(evidence)
+
+
+def record_pr_open(evidence: dict[str, str]) -> None:
+    """Add a pr_open row to the optional local agent ledger (scripts/agent_ledger.py).
+
+    Runs only when MLTK_LEDGER_DIR is set. The PR already exists at this point,
+    so any failure here is a warning and never turns open into a failure.
+    """
+    if not os.environ.get("MLTK_LEDGER_DIR", "").strip():
+        return
+    try:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "agent_ledger", Path(__file__).resolve().with_name("agent_ledger.py"),
+        )
+        if spec is None or spec.loader is None:
+            raise RuntimeError("cannot load agent_ledger.py")
+        ledger = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ledger)
+        directory = ledger.ledger_dir()
+        if directory is None:
+            # A set but missing directory disables the ledger: nothing is looked up.
+            print("Ledger: MLTK_LEDGER_DIR is not an existing directory; no row written.")
+            return
+        info = json.loads(capture([
+            "gh", "pr", "view", evidence["branch"], "--repo", evidence["repository"],
+            "--json", "number,url",
+        ]))
+        written = ledger.append_row(ledger.new_row(
+            kind="pr_open", pr=int(info["number"]), sha=evidence["sha"],
+            url=info.get("url"), source="preflight-open",
+            note=f"branch CI {evidence['url']}",
+        ), directory)
+        print(f"Ledger: pr_open row written to {written}")
+    except Exception as exc:  # noqa: BLE001 - the PR is open; never fail after that
+        print(f"Ledger: row not written ({exc})", file=sys.stderr)
 
 
 def main(argv: list[str] | None = None) -> int:
