@@ -282,17 +282,17 @@ chi-squared, Wasserstein distance, cosine similarity, BERTScore
 precision/recall and a fast PII scan. Without it, mltk falls back to
 scipy/numpy automatically.
 
-A [recorded run](https://github.com/Liorrr/mltk/blob/master/benchmarks/results/2026-12-01-0.18.0-linux-x86_64.json)
-of the 0.18.0 wheel (2026-12-01, a GitHub-hosted Linux x86_64 runner) timed
-both engines in one process on 10,000 to 1,000,000 values. For the KS test,
-PSI, KL and JS divergence, Wasserstein distance and cosine similarity, the
-fallback took 2.9 to 8.0 times as long as Rust (median) with Python-list inputs
-and 1.6 to 5.8 times as long with numpy arrays. Both engines convert numpy
-arrays to Python lists first. With that conversion skipped (not a shipped
-path), numpy took 0.8 to 1.0 times as long as the Rust path for PSI, KL and JS
-divergence, and 0.01 to 0.02 times as long for cosine similarity. The PII
-scan's fallback took 0.6 to 5.2 times as long as Rust, with identical matches;
-it took less time than Rust only on 10,000 characters with six patterns.
+A <!-- claim:bench-run-link -->[recorded run](https://github.com/Liorrr/mltk/blob/master/benchmarks/results/2026-12-01-0.18.0-linux-x86_64.json)<!-- /claim -->
+of the <!-- claim:bench-version -->0.18.0<!-- /claim --> wheel (<!-- claim:bench-date -->2026-12-01<!-- /claim -->, a GitHub-hosted Linux x86_64 runner)
+timed both engines in one process on 10,000 to 1,000,000 values. For the KS
+test, PSI, KL and JS divergence, Wasserstein distance and cosine similarity,
+the fallback took <!-- claim:drift-fallback-list -->2.9 to 8.1<!-- /claim --> times as long as Rust (median)
+with Python-list inputs and <!-- claim:drift-fallback-numpy -->1.6 to 5.9<!-- /claim --> times as long with numpy
+arrays. Both engines convert numpy arrays to Python lists first. With that
+conversion skipped (not a shipped path), numpy took <!-- claim:drift-reference-divergences -->0.8 to 1.0<!-- /claim -->
+times as long as the Rust path for PSI, KL and JS divergence, and
+<!-- claim:drift-reference-cosine -->0.01 to 0.03<!-- /claim --> times as long for cosine similarity. The PII scan's
+fallback took <!-- claim:pii-fallback -->0.6 to 5.3<!-- /claim --> times as long as Rust, with identical matches.
 Scripts and method: [`benchmarks/`](https://github.com/Liorrr/mltk/tree/master/benchmarks).
 
 ## Scope

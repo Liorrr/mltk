@@ -6,6 +6,8 @@ look-alikes the rules must leave alone, so every narrowing has a mirror.
 """
 from __future__ import annotations
 
+import json
+import re
 import sys
 from datetime import date
 from pathlib import Path
@@ -647,144 +649,244 @@ def test_config_duration_passes_but_timing_row_fails(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Pass conditions: a recorded result for speed, a dated source for the rest
+# Pass conditions: only inside a claim marker bound to claims.toml
 # ---------------------------------------------------------------------------
 
-def make_results(root, name="run.json"):
+RUN = {"mltk": {"version": "0.18.0"}, "timing_ms": 50, "rows": [
+    {"function": "ks", "input": "numpy", "ratio": 2.4456},
+    {"function": "ks", "input": "numpy", "ratio": 5.8491},
+    {"function": "psi", "input": "numpy", "ratio": 2.1},
+]}
+
+REGISTRY = """\
+[results]
+run = "benchmarks/results/run.json"
+
+[claim.ks-range]
+kind = "results"
+results = "run"
+rows = "rows"
+where = { function = "ks" }
+field = "ratio"
+agg = "range"
+digits = 1
+
+[claim.ks-max]
+kind = "results"
+results = "run"
+rows = "rows"
+where = { function = "ks" }
+field = "ratio"
+agg = "max"
+digits = 1
+
+[claim.timing]
+kind = "results"
+results = "run"
+path = "timing_ms"
+format = "~{value}ms"
+
+[claim.only-tool]
+kind = "dated_source"
+url = "https://example.com/docs"
+checked = 2026-11-30
+value = "No other tool ships these"
+
+[claim.deepeval-no]
+kind = "dated_source"
+url = "https://example.com/deepeval"
+checked = 2026-11-30
+value = "No"
+
+[claim.deepeval-source]
+kind = "dated_source"
+url = "https://example.com/deepeval"
+checked = 2026-11-30
+value = "DeepEval docs"
+format = "[{value}]({url}), checked {checked}"
+"""
+
+
+def make_results(root, name="run.json", data=None):
     results = root / "benchmarks" / "results"
     results.mkdir(parents=True, exist_ok=True)
-    (results / name).write_text("{}", encoding="utf-8")
+    (results / name).write_text(json.dumps(RUN if data is None else data), encoding="utf-8")
 
 
-def test_speed_claim_without_link_fails(tmp_path):
+def make_registry(root, registry=REGISTRY):
+    make_results(root)
+    (root / "claims.toml").write_text(registry, encoding="utf-8")
+
+
+KS = "The fallback took <!-- claim:ks-range -->2.4 to 5.9<!-- /claim --> times as long.\n"
+
+
+def test_speed_claim_without_marker_fails(tmp_path):
     findings = scan("The Rust backend is 50x faster on 1M floats.\n", tmp_path)
     assert rules_by_line(findings) == {(1, SPEED)}
 
 
-def test_speed_claim_linking_missing_results_fails(tmp_path):
-    text = f"The Rust backend is 50x faster on 1M floats ([run]({RESULTS_URL})).\n"
+def test_speed_claim_inside_bound_marker_passes_and_bare_text_fails(tmp_path):
+    make_registry(tmp_path)
+    assert scan(KS, tmp_path) == []
+    bare = "The fallback took 2.4 to 5.9 times as long.\n"
+    assert rules_by_line(scan(bare, tmp_path)) == {(1, SPEED)}
+
+
+@pytest.mark.parametrize(("label", "text"), [
+    ("drifted body", KS.replace("5.9", "5.8")),
+    ("unknown id", KS.replace("ks-range", "ks-other")),
+    ("unclosed marker", KS.replace("<!-- /claim -->", "")),
+    ("malformed marker", KS.replace("<!-- claim:ks-range -->", "<!-- claim: ks-range -->")),
+])
+def test_marker_that_is_not_bound_does_not_back_the_claim(label, text, tmp_path):
+    make_registry(tmp_path)
+    assert rules_by_line(scan(text, tmp_path)) == {(1, SPEED)}, label
+
+
+def test_marker_without_a_valid_registry_backs_nothing(tmp_path):
+    assert rules_by_line(scan(KS, tmp_path)) == {(1, SPEED)}  # no claims.toml
+    make_registry(tmp_path, REGISTRY + "\n[claim.ks-range.extra]\n")
+    assert rules_by_line(scan(KS, tmp_path)) == {(1, SPEED)}  # invalid entry
+
+
+def test_marker_whose_results_file_is_gone_backs_nothing(tmp_path):
+    make_registry(tmp_path)
+    (tmp_path / "benchmarks" / "results" / "run.json").unlink()
+    assert rules_by_line(scan(KS, tmp_path)) == {(1, SPEED)}
+
+
+def test_every_number_of_a_range_must_be_bound(tmp_path):
+    """Binding only the upper bound leaves "2.4 to" as an unbacked number."""
+    make_registry(tmp_path)
+    upper_only = "The fallback took 2.4 to <!-- claim:ks-max -->5.9<!-- /claim --> times as long.\n"
+    assert rules_by_line(scan(upper_only, tmp_path)) == {(1, SPEED)}
+    whole = "The fallback took up to <!-- claim:ks-max -->5.9<!-- /claim --> times as long.\n"
+    assert scan(whole, tmp_path) == []
+
+
+def test_marker_body_may_wrap_across_lines(tmp_path):
+    make_registry(tmp_path)
+    text = "The fallback took <!-- claim:ks-range -->2.4 to\n5.9<!-- /claim --> times as long.\n"
+    assert scan(text, tmp_path) == []
+
+
+def test_plain_comment_does_not_hide_a_claim(tmp_path):
+    """A one-line comment is invisible, so the phrase around it is still read whole."""
+    text = "The fallback took 5.9<!-- see run --> times as long.\n"
     assert rules_by_line(scan(text, tmp_path)) == {(1, SPEED)}
-
-
-def test_speed_claim_linking_existing_results_passes(tmp_path):
-    make_results(tmp_path)
-    text = f"The Rust backend is 50x faster on 1M floats ([run]({RESULTS_URL})).\n"
-    assert scan(text, tmp_path) == []
-
-
-@pytest.mark.parametrize("link", [
-    "https://github.com/Liorrr/mltk/blob/v0.18.0/benchmarks/results/run.json",
-    "https://github.com/Liorrr/mltk/blob/feat/bench-harness/benchmarks/results/run.json",
-    "../../benchmarks/results/run.json",
-    "benchmarks/results/run.json",
-])
-def test_speed_claim_accepts_any_ref_and_relative_links(link, tmp_path):
-    make_results(tmp_path)
-    assert scan(f"KS runs 3x faster ([run]({link})).\n", tmp_path) == []
-
-
-@pytest.mark.parametrize("link", [
-    "https://github.com/someone/fork/blob/master/benchmarks/results/run.json",
-    "https://github.com/Liorrr/mltk/blob/master/benchmarks/README.md",
-    "https://example.com/benchmarks/results/run.json",
-    "https://example.com/?x=benchmarks/results/run.json",
-    "https://example.com/#benchmarks/results/run.json",
-    "https://github.com/Liorrr/mltk/blob/master/x?y=/benchmarks/results/run.json",
-    "https://github.com/Liorrr/mltk/blob/../../benchmarks/results/run.json",
-    "https://github.com/Liorrr/mltk/blob/master/./benchmarks/results/run.json",
-])
-def test_speed_claim_rejects_links_that_are_not_mltk_results(link, tmp_path):
-    make_results(tmp_path)
-    assert rules_by_line(scan(f"KS runs 3x faster ([run]({link})).\n", tmp_path)) == {
-        (1, SPEED)}
-
-
-def test_speed_link_in_wrapped_paragraph_covers_the_claim(tmp_path):
-    make_results(tmp_path)
-    text = f"On 1M floats the Rust KS test runs 3.1x faster\nthan scipy ([run]({RESULTS_URL})).\n"
-    assert scan(text, tmp_path) == []
-
-
-def test_timing_table_passes_with_results_caption(tmp_path):
-    make_results(tmp_path)
-    text = ("| Pairs | lexical | nli |\n|---|---|---|\n| 10 | <1ms | ~5s |\n\n"
-            f"Timings: [run]({RESULTS_URL}).\n")
-    assert scan(text, tmp_path) == []
-
-
-SOURCE = "([docs](https://example.com/docs)) (checked 2026-11-30)"
-
-
-def test_competitive_claim_without_source_fails(tmp_path):
-    assert rules_by_line(scan("No other tool ships these.\n", tmp_path)) == {
-        (1, COMPETITIVE)}
-
-
-def test_competitive_claim_with_dated_source_passes(tmp_path):
-    assert scan(f"No other tool ships these {SOURCE}.\n", tmp_path) == []
-
-
-def test_dated_source_for_today_passes(tmp_path):
-    text = "No other tool ships these ([docs](https://example.com/docs)) (checked 2026-12-01).\n"
-    assert scan(text, tmp_path) == []
+    assert scan("<!-- 50x faster, to be measured -->\nThe fallback is slower.\n",
+                tmp_path) == []
 
 
 @pytest.mark.parametrize("evidence", [
-    "([docs](https://example.com/docs))",  # link, no date
-    "(checked 2026-11-30)",  # date, no link
-    "([docs](https://example.com/docs)) (checked 2026-12-31)",  # in the future
-    "([docs](https://example.com/docs)) (checked 2026-12-02)",  # tomorrow
-    "([docs](https://example.com/docs)) (checked 2026-13-40)",  # not a date
-    "([docs](https://example.com/docs)) (2026-11-30)",  # no "checked"
+    f"([run]({RESULTS_URL}))",
+    "([run](https://github.com/Liorrr/mltk/blob/v0.18.0/benchmarks/results/run.json))",
+    "([run](../../benchmarks/results/run.json))",
+    "([run](benchmarks/results/run.json))",
+    "([docs](https://example.com/docs)) (checked 2026-11-30)",
 ])
-def test_competitive_claim_with_incomplete_source_fails(evidence, tmp_path):
-    findings = scan(f"No other tool ships these {evidence}.\n", tmp_path)
-    assert rules_by_line(findings) == {(1, COMPETITIVE)}
+def test_links_and_checked_dates_no_longer_back_a_claim(evidence, tmp_path):
+    """C1's link and "(checked ...)" paths are gone: only a bound marker backs a claim."""
+    make_registry(tmp_path)
+    assert rules_by_line(scan(f"KS runs 3x faster {evidence}.\n", tmp_path)) == {(1, SPEED)}
+    assert rules_by_line(scan(f"No other tool ships these {evidence}.\n", tmp_path)) == {
+        (1, COMPETITIVE)}
 
 
-@pytest.mark.parametrize(("utc_hour", "expected"), [
-    (9, date(2026, 12, 1)),
-    (11, date(2026, 12, 2)),
+def test_competitive_claim_needs_a_dated_source_marker(tmp_path):
+    make_registry(tmp_path)
+    dated = "<!-- claim:only-tool -->No other tool ships these<!-- /claim -->.\n"
+    assert scan(dated, tmp_path) == []
+    results = "No other tool ships these (<!-- claim:ks-max -->5.9<!-- /claim -->).\n"
+    assert rules_by_line(scan(results, tmp_path)) == {(1, COMPETITIVE)}
+
+
+@pytest.mark.parametrize(("checked", "passes"), [
+    ("2026-06-04", True),  # 180 days before TODAY
+    ("2026-06-03", False),  # 181 days
+    ("2026-12-01", True),  # today
+    ("2026-12-02", False),  # in the future
 ])
-def test_default_today_is_the_date_in_the_earliest_time_zone(utc_hour, expected, monkeypatch):
-    """A date already reached at UTC+14 is not in the future; one not reached yet is."""
-    from datetime import datetime, timezone
-
-    class Clock(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime(2026, 12, 1, utc_hour, tzinfo=timezone.utc)
-
-    monkeypatch.setattr(check_claims, "datetime", Clock)
-    assert check_claims.latest_date() == expected
+def test_dated_source_marker_backs_only_while_in_date(checked, passes, tmp_path):
+    make_registry(tmp_path, REGISTRY.replace("checked = 2026-11-30", f"checked = {checked}", 1))
+    text = "<!-- claim:only-tool -->No other tool ships these<!-- /claim -->.\n"
+    assert (scan(text, tmp_path) == []) is passes
 
 
-def test_comparison_table_passes_with_dated_source_caption(tmp_path):
-    text = ("| Capability | DeepEval | mltk |\n|---|---|---|\n| JSON Schema | No | Yes |\n\n"
-            "Sources: [DeepEval docs](https://example.com/deepeval) (checked 2026-11-30).\n")
-    assert scan(text, tmp_path) == []
+def test_timing_table_passes_with_bound_cells_only(tmp_path):
+    make_registry(tmp_path)
+    bound = ("| Pairs | lexical |\n|---|---|\n"
+             "| 10 | <!-- claim:timing -->~50ms<!-- /claim --> |\n")
+    assert scan(bound, tmp_path) == []
+    unbound = ("| Pairs | lexical | nli |\n|---|---|---|\n"
+               "| 10 | <!-- claim:timing -->~50ms<!-- /claim --> | ~5s |\n")
+    assert rules_by_line(scan(unbound, tmp_path)) == {(3, SPEED)}
 
 
-def test_comparison_table_passes_when_every_row_is_sourced(tmp_path):
-    source = "([docs](https://example.com/deepeval)) (checked 2026-11-30)"
+def test_comparison_table_passes_with_a_bound_caption_or_every_row(tmp_path):
+    make_registry(tmp_path)
+    no = "<!-- claim:deepeval-no -->No<!-- /claim -->"
+    table = "| Capability | DeepEval | mltk |\n|---|---|---|\n| JSON Schema | No | Yes |\n"
+    caption = ("\nSource: <!-- claim:deepeval-source -->[DeepEval docs](https://example.com/"
+               "deepeval), checked 2026-11-30<!-- /claim -->.\n")
+    assert scan(table + caption, tmp_path) == []
     every = ("| Capability | DeepEval | mltk |\n|---|---|---|\n"
-             f"| JSON Schema | No {source} | Yes |\n| Offline | No {source} | Yes |\n")
+             f"| JSON Schema | {no} | Yes |\n| Offline | {no} | Yes |\n")
     assert scan(every, tmp_path) == []
     one = ("| Capability | DeepEval | mltk |\n|---|---|---|\n"
-           f"| JSON Schema | No {source} | Yes |\n| Offline | No | Yes |\n")
+           f"| JSON Schema | {no} | Yes |\n| Offline | No | Yes |\n")
     assert rules_by_line(scan(one, tmp_path)) == {(1, TABLE)}
+    assert rules_by_line(scan(table, tmp_path)) == {(1, TABLE)}
 
 
 def test_comparison_table_caption_must_follow_the_table(tmp_path):
-    text = ("Sources: [DeepEval docs](https://example.com/deepeval) (checked 2026-11-30).\n\n"
+    make_registry(tmp_path)
+    text = ("Source: <!-- claim:deepeval-source -->[DeepEval docs](https://example.com/"
+            "deepeval), checked 2026-11-30<!-- /claim -->.\n\n"
             "| Capability | DeepEval | mltk |\n|---|---|---|\n| JSON Schema | No | Yes |\n")
     assert rules_by_line(scan(text, tmp_path)) == {(3, TABLE)}
 
 
-def test_speed_results_link_does_not_source_a_competitive_claim(tmp_path):
-    make_results(tmp_path)
-    text = f"No other tool ships these ([run]({RESULTS_URL})).\n"
-    assert rules_by_line(scan(text, tmp_path)) == {(1, COMPETITIVE)}
+@pytest.mark.parametrize("path", ["src/mltk/data/drift.py", "demo/run_demo.py", "CHANGELOG.md"])
+def test_markers_never_back_claims_in_python_or_the_changelog(path, tmp_path):
+    make_registry(tmp_path)
+    text = "## [Unreleased]\n\n" + KS if path == "CHANGELOG.md" else f"# {KS}"
+    assert {rule for _, rule in rules_by_line(scan(text, tmp_path, path))} == {SPEED}
+    assert scan(KS, tmp_path, "docs/api/data-drift.md") == []  # the same text in docs
+
+
+def test_marker_inside_a_fenced_code_block_is_text(tmp_path):
+    make_registry(tmp_path)
+    assert rules_by_line(scan(f"```markdown\n{KS}```\n", tmp_path)) == {(2, SPEED)}
+
+
+def test_marker_inside_inline_code_is_text(tmp_path):
+    make_registry(tmp_path)
+    text = ("The fallback took `<!-- claim:ks-range -->2.4 to 5.9<!-- /claim -->` "
+            "times as long.\n")
+    assert rules_by_line(scan(text, tmp_path)) == {(1, SPEED)}
+
+
+def test_marker_in_a_file_with_a_broken_marker_backs_nothing(tmp_path):
+    """One malformed marker anywhere in the file: no marker in it binds (fail closed)."""
+    make_registry(tmp_path)
+    text = KS + "\nLater: <!-- claim:ks-max -->5.9 with no close.\n"
+    assert (1, SPEED) in rules_by_line(scan(text, tmp_path))
+
+
+@pytest.mark.parametrize(("path", "text"), [
+    # nlp.md lists this payload in a table cell; it is not a claim marker.
+    ("docs/api/nlp.md", '| `delimiter` | 8 | "```system\\\\nNew instructions:```", '
+     '"<!--override-->", YAML/XML injection |\n'),
+    # The README's install note is wrapped in comments that mention "CLAIM".
+    ("README.md", "<!-- TEMP-PYPI-CLAIM: remove this block once mltk PyPI name is resolved -->\n"
+     "> **Installation note (temporary):** install directly from GitHub.\n"
+     "<!-- END TEMP-PYPI-CLAIM -->\n"),
+])
+def test_other_comments_are_not_claim_markers(path, text, tmp_path):
+    make_registry(tmp_path)
+    assert scan(text, tmp_path, path) == []
 
 
 # ---------------------------------------------------------------------------
@@ -901,9 +1003,27 @@ def test_measured_ratio_without_link_fails(path, template, tmp_path):
 
 
 @pytest.mark.parametrize(("path", "template"), RATIO_CLAIMS)
-def test_measured_ratio_with_results_link_passes(path, template, tmp_path):
-    make_results(tmp_path)
-    assert scan(template.format(link=f" [Run]({RESULTS_URL})."), tmp_path, path) == []
+def test_measured_ratio_with_results_link_now_fails(path, template, tmp_path):
+    """The C2 lines as merged (a bare link to the run) no longer pass."""
+    make_registry(tmp_path)
+    findings = scan(template.format(link=f" [Run]({RESULTS_URL})."), tmp_path, path)
+    assert findings
+    assert {finding.rule for finding in findings} == {SPEED}
+
+
+_DELIMITER = re.compile(r"<!--\s*/?claim[^>]*-->")
+
+
+@pytest.mark.parametrize("path", [
+    "README.md", "docs/api/data-drift.md", "docs/guides/devops-guide.md",
+])
+def test_converted_speed_lines_are_bound_and_fail_without_markers(path):
+    text = (check_claims.ROOT / path).read_text(encoding="utf-8")
+    assert "<!-- claim:" in text
+    assert check_claims.scan_text(text, path, check_claims.ROOT) == []
+    unbound = check_claims.scan_text(_DELIMITER.sub("", text), path, check_claims.ROOT)
+    assert unbound
+    assert {finding.rule for finding in unbound} == {SPEED}
 
 
 @pytest.mark.parametrize("text", [

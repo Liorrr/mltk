@@ -1,0 +1,136 @@
+# Numbers in README.md and docs/ that come from a source, bound by id.
+#
+# In the docs a number is written between two comments:
+#     <!-- claim:<id> -->2.9 to 8.1<!-- /claim -->
+# `python scripts/bump.py refresh` rewrites the text between them from the
+# entry below, `python scripts/bump.py verify` fails when it has drifted, and
+# `python scripts/check_claims.py` accepts a speed or comparison claim only
+# inside such a marker. Format and rules: scripts/claims.py.
+#
+# Aggregates round outward (a minimum down, a maximum up), so a stated range
+# contains every measured value. To quote a newer run, point `bench` at its
+# file and run `python scripts/bump.py refresh`.
+
+[results]
+bench = "benchmarks/results/2026-12-01-0.18.0-linux-x86_64.json"
+
+# --- The run itself -------------------------------------------------------
+
+[claim.bench-run-link]
+kind = "results"
+results = "bench"
+format = "[recorded run]({url})"
+
+[claim.bench-version]
+kind = "results"
+results = "bench"
+path = "mltk.version"
+
+[claim.bench-date]
+kind = "results"
+results = "bench"
+path = "sections.drift.recorded_utc"
+format = "{value:.10}"
+
+# --- Drift statistics: fallback over Rust, median per call ----------------
+
+[claim.drift-fallback-all]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+field = "fallback_over_rust_median"
+agg = "range"
+digits = 1
+
+[claim.drift-fallback-list]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { input = "list" }
+field = "fallback_over_rust_median"
+agg = "range"
+digits = 1
+
+[claim.drift-fallback-numpy]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { input = "numpy" }
+field = "fallback_over_rust_median"
+agg = "range"
+digits = 1
+
+[claim.drift-fallback-ks-numpy]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { function = "ks_test", input = "numpy" }
+field = "fallback_over_rust_median"
+agg = "range"
+digits = 1
+
+[claim.drift-fallback-psi-numpy]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { function = "psi", input = "numpy" }
+field = "fallback_over_rust_median"
+agg = "range"
+digits = 1
+
+[claim.drift-fallback-ks-list]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { function = "ks_test", input = "list" }
+field = "fallback_over_rust_median"
+agg = "range"
+digits = 1
+
+[claim.drift-fallback-psi-list]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { function = "psi", input = "list" }
+field = "fallback_over_rust_median"
+agg = "range"
+digits = 1
+
+# --- Drift statistics: numpy without the list conversion, over Rust -------
+
+[claim.drift-reference-divergences]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { function = ["psi", "kl_divergence", "js_divergence"], input = "numpy" }
+field = "reference_over_rust_median"
+agg = "range"
+digits = 1
+
+[claim.drift-reference-psi]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { function = "psi", input = "numpy" }
+field = "reference_over_rust_median"
+agg = "range"
+digits = 1
+
+[claim.drift-reference-cosine]
+kind = "results"
+results = "bench"
+rows = "sections.drift.comparisons"
+where = { function = "cosine_similarity", input = "numpy" }
+field = "reference_over_rust_median"
+agg = "range"
+digits = 2
+
+# --- PII scan: fallback over Rust, median per call ------------------------
+
+[claim.pii-fallback]
+kind = "results"
+results = "bench"
+rows = "sections.pii.comparisons"
+field = "fallback_over_rust_median"
+agg = "range"
+digits = 1
