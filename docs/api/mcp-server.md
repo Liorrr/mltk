@@ -238,7 +238,7 @@ Return findings from a scan report, or list Python files.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `path` | `string` | *(required)* | A scan report `.json`, a Python file, or a directory |
-| `scanners` | `string` | `"all"` | Comma-separated scanner names. Not applied to a report; for a Python path it is echoed back as `enabled` |
+| `scanners` | `string` | `"all"` | `"all"` (any case) or comma-separated scanner names, matched exactly: `data`, `drift`, `bias`, `overfit`, `calibration`, `robustness`, `leakage`, `slice`. For a report, names recorded in it (custom scanners) are valid too. Unknown names and an empty list are refused |
 
 - **A `.json` path** is read as a report written by
   `mltk scan-model --export-json report.json`. The response has
@@ -247,10 +247,21 @@ Return findings from a scan report, or list Python files.
   critical findings point to `mltk_suggest` → `mltk_experiment` →
   `mltk_create_pr`, warnings to `mltk_suggest` → `mltk_create_issue`, and
   anything else to `mltk_report`.
+- **With a scanner filter on a report**, `findings` keeps only the
+  findings whose `scanner_name` is selected, and `scanners_run`,
+  `scanners_errored` and `scanners_skipped` are filtered the same way.
+  Findings with no `scanner_name` (older or hand-written reports) are not
+  dropped: they come back in `unattributed_findings`.
+  `scanners_not_in_report` lists selected names the report does not
+  mention, and `suggested_next_step` says which selected scanners errored
+  (with the error), were skipped or did not run, instead of reading as a
+  clean result. The response also has `scanners_filter`. A report that is
+  not a JSON object, or whose `findings` are not objects, is refused.
 - **Any other path** returns `scan_performed: false`, a message that no scan
   ran, `scanners_available` (`data, drift, bias, overfit, calibration,
-  robustness, leakage, slice`), `python_files` (up to 50, relative to a
-  directory) and `file_count`.
+  robustness, leakage, slice`), `enabled` (the selected names, or
+  `"all"`), `python_files` (up to 50, relative to a directory) and
+  `file_count`.
 
 ```json
 {
@@ -298,16 +309,20 @@ List the assertions mltk can import, with the first line of each docstring.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `filter_text` | `string` | `""` | Case-insensitive substring matched against the assertion name, module path and docstring |
-| `domain` | `string` | `""` | Matched the same way as `filter_text` |
+| `domain` | `string` | `""` | List only this domain (empty lists every domain) |
 
-When both are set, they are joined with a space and matched as one
-substring, so `filter_text="drift", domain="data"` looks for `"drift data"`
-and usually finds nothing. Set one of them. `domain` is not checked
-against a list of domains; it is only text to match.
+Valid domains: `data`, `model`, `container`, `cost`, `eval`, `llm`, `nlp`,
+`cv`, `speech`, `tabular`, `rl`, `multimodal`, `recommendation`, `codegen`,
+`healthcare`, `monitor`, `inference`, `pipeline`, `training`, `testing`,
+`parity` and `compliance`. The display label (`"LLM Evaluation"`) works
+too, in any case. An unknown domain is refused with this list.
+`filter_text` then matches within that domain. A domain whose optional
+extras are not installed lists nothing.
 
 The response has `total`, `assertions` (each with `name`, `domain` — the
 category label, such as `Data Quality` or `LLM Evaluation` — and
-`description`) and `domains`, the category labels that had a match.
+`description`), `domains`, the category labels that had a match, and
+`domain_filter` (the domain key, or `"all"`).
 
 ```json
 {
@@ -438,7 +453,7 @@ Format results as a Markdown report and return it as text.
 |-----------|------|---------|-------------|
 | `title` | `string` | *(required)* | Report heading |
 | `description` | `string` | `""` | What was tested; added under the heading |
-| `results_json` | `string` | `""` | A JSON object or list of objects |
+| `results_json` | `string` | `""` | A JSON object or list of objects; any other JSON value, or a list item that is not an object, is refused |
 
 Each result counts as passed when it has a true `passed` field or
 `"status": "ok"`. Its line shows `name` and `message` (or `error`). The
@@ -470,7 +485,7 @@ nothing; a finding without `suggested_fixes` gets an empty list.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `finding_json` | `string` | *(required)* | One finding object, as in a scan report's `findings` list |
-| `category` | `string` | `""` | Keep only fixes of this category: `code`, `config`, `data` or `process` |
+| `category` | `string` | `""` | Keep only fixes of this category: `code`, `config`, `data` or `process` (any case); other values are refused |
 | `max_results` | `integer` | `5` | At most this many, clamped to 1–50 |
 
 The response has `suggestions` (each with `category`, `title`,
@@ -486,7 +501,7 @@ Rank one finding's fix suggestions with a fixed heuristic. Nothing is run.
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `finding_json` | `string` | *(required)* | One finding object with `suggested_fixes` |
-| `rank_by` | `string` | `"passed"` | `"passed"` (confidence first), `"delta"` (category first) or `"composite"`; any other value ranks as `"passed"` |
+| `rank_by` | `string` | `"passed"` | `"passed"` (confidence first), `"delta"` (category first) or `"composite"`, in any case; empty means `"passed"` and other values are refused |
 | `max_results` | `integer` | `5` | At most this many, clamped to 1–50 |
 | `sandbox` | `boolean` | `false` | `true` is refused: a finding passed as JSON carries no assertion that could be re-run to confirm a fix |
 
@@ -522,7 +537,9 @@ Create a branch with a fix applied, push it and open a GitHub pull request.
 
 It needs the `git` CLI, a working directory inside a git repository and a
 `GITHUB_TOKEN` environment variable. The response has `url`, `branch`,
-`number` and `draft`. When creating the pull request raises a
+`number` and `draft`. The finding's `severity` must be `critical`,
+`warning` or `info` (any case; a missing severity counts as `warning`);
+other values are refused. When creating the pull request raises a
 `RuntimeError` (for example, a failed push), the error includes
 `fallback_parameters: {"tool": "mltk_create_issue"}`.
 
@@ -548,6 +565,12 @@ Open an issue for a finding, skipping it when a matching issue exists.
 | Jira | `{"url": "https://...", "email": "...", "token": "..."}` |
 | Asana | `{"token": "...", "workspace_gid": "..."}` |
 | Linear | `{"api_key": "...", "team_id": "..."}` |
+
+Any other key is refused, with the tracker's key list. A misspelled key
+used to be dropped: a GitHub `"tokn"` left the token unset, and the
+adapter then fell back to the `GITHUB_TOKEN` environment variable. A
+`config_json` that is not a JSON object is refused too, and so is a
+finding `severity` other than `critical`, `warning` or `info`.
 
 The response has `issue_key`, `issue_url` and `linked_pr`. `issue_url`
 is the same value as `issue_key` (the key or ID the tracker returned), not
@@ -595,6 +618,10 @@ scaffold. Needs `pip install "mlspec[importer]"`.
 | `golden_key` | `string` | `""` | Sample-side join key (`"input"` or a metadata field); empty joins by row order |
 | `golden_key_column` | `string` | `""` | Golden-side key column, when it differs from `golden_key` |
 | `judge` | `boolean` | `false` | Emit an LLM-judge test for samples with no golden answer (needs `golden_path`) |
+
+`judge`, `golden_key`, `golden_key_column` and `golden_target_column`
+need `golden_path`; setting any of them without it is refused instead of
+ignored.
 | `register` | `boolean` | `false` | Save the dataset to the registry after a blocking quality gate |
 | `output_path` | `string` | `""` | Write the generated pytest file here; otherwise it is only returned |
 

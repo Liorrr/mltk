@@ -4,7 +4,7 @@ Define ML tests in YAML without writing Python. Ideal for QA teams that want to 
 
 **Module:** `mltk.testdefs`
 
-**Run:** `mltk test tests.yaml` or `pytest --mltk-yaml tests.yaml`
+**Run:** `mltk test tests.yaml`
 
 ---
 
@@ -16,29 +16,34 @@ data_source: data/training.csv
 
 tests:
   - name: "Schema matches spec"
-    assert: schema
-    expected:
-      id: int64
-      score: float64
-      label: int64
+    assertion: schema
+    params:
+      expected:
+        id: int64
+        score: float64
+        label: int64
 
   - name: "No nulls in critical columns"
-    assert: no_nulls
-    columns: [id, label]
+    assertion: no_nulls
+    params:
+      columns: [id, label]
 
   - name: "Score in valid range"
-    assert: range
-    column: score
-    min: 0.0
-    max: 1.0
+    assertion: range
+    params:
+      column: score
+      min_val: 0.0
+      max_val: 1.0
 
   - name: "No PII in text fields"
-    assert: no_pii
-    columns: [notes]
+    assertion: no_pii
+    params:
+      columns: [notes]
 
   - name: "Minimum 1000 rows"
-    assert: row_count
-    min_rows: 1000
+    assertion: row_count
+    params:
+      min_rows: 1000
 ```
 
 Run with CLI:
@@ -46,10 +51,6 @@ Run with CLI:
 mltk test mltk-tests.yaml
 ```
 
-Or integrate with pytest:
-```bash
-pytest --mltk-yaml mltk-tests.yaml
-```
 
 ---
 
@@ -61,6 +62,8 @@ pytest --mltk-yaml mltk-tests.yaml
 |-------|------|----------|-------------|
 | `data_source` | `string` | yes | Path to CSV/Parquet, or `env:VAR_NAME` for environment variable |
 | `tests` | `list[TestDef]` | yes | List of test definitions |
+| `type` | `string` | no | `data` (the default) or `red_team` (see [YAML red team suites](yaml-red-team.md)) |
+| `name` | `string` | no | Label for the suite; not used by the runner |
 
 ### Environment variable data sources
 
@@ -74,9 +77,29 @@ data_source: env:TRAINING_DATA_PATH
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `name` | `string` | yes | Human-readable test name |
-| `assert` | `string` | yes | Assertion to run (see supported list) |
-| *(varies)* | | | Additional params specific to the assertion |
+| `name` | `string` | no | Human-readable test name (default `test_<index>`) |
+| `assertion` | `string` | yes | Assertion to run (see supported list) |
+| `params` | `mapping` | no | Parameters for the assertion; the accepted keys are listed per assertion below |
+
+### Unknown keys are refused
+
+A key mltk does not read is an error, not something to skip:
+
+- **At load time**, `load_test_suite` (and so `mltk test`) raises
+  `ValueError` for an unknown top-level key, an unknown key in a test
+  entry (a misspelled `parms:` would otherwise drop every parameter), or a
+  `params` value that is not a mapping. The message names the key and
+  lists the valid ones. `mltk test` prints it as one line and exits
+  with code 1.
+- **At run time**, a test whose `params` hold a key its assertion does not
+  read, such as `treshold`, is not run. It records a failing result that
+  names the key and lists the accepted ones, so a typo can no longer leave
+  the default threshold in place and pass. The other tests in the suite
+  still run.
+
+Assertions registered through the [plugin system](#custom-assertions-via-plugins)
+are not checked against a list; their function signature rejects keyword
+arguments it does not take.
 
 ---
 
@@ -84,7 +107,7 @@ data_source: env:TRAINING_DATA_PATH
 
 ### Data assertions (original)
 
-| `assert` value | Maps to | Extra params |
+| `assertion` value | Maps to | `params` keys |
 |----------------|---------|-------------|
 | `schema` | `assert_schema` | `expected: {col: dtype}` |
 | `no_nulls` | `assert_no_nulls` | `columns: [col1, col2]` (optional) |
@@ -93,14 +116,14 @@ data_source: env:TRAINING_DATA_PATH
 | `unique` | `assert_unique` | `column` or `columns: [col1, col2]` |
 | `no_outliers` | `assert_no_outliers` | `column`, `method` (optional), `threshold` (optional) |
 | `row_count` | `assert_row_count` | `min_rows`, `max_rows` (optional) |
-| `freshness` | `assert_freshness` | `column`, `max_age_days` |
-| `no_pii` | `assert_no_pii` | `columns: [col1]` (optional) |
+| `freshness` | `assert_freshness` | `column` (or `date_column`), `max_age_days` |
+| `no_pii` | `assert_no_pii` | `columns: [col1]` (optional), `patterns` (optional) |
 | `no_drift` | `assert_no_drift` | `column`, `reference` (path), `method`, `threshold` |
 | `label_balance` | `assert_label_balance` | `column`, `max_ratio` |
 
 ### Data statistics
 
-| `assert` value | Maps to | Extra params |
+| `assertion` value | Maps to | `params` keys |
 |----------------|---------|-------------|
 | `column_mean` | `assert_column_mean` | `column`, `min_val`, `max_val` |
 | `column_median` | `assert_column_median` | `column`, `min_val`, `max_val` |
@@ -109,7 +132,7 @@ data_source: env:TRAINING_DATA_PATH
 
 ### Data validation
 
-| `assert` value | Maps to | Extra params |
+| `assertion` value | Maps to | `params` keys |
 |----------------|---------|-------------|
 | `label_coverage` | `assert_label_coverage` | `column`, `expected_labels: [a, b]` (optional), `min_samples` |
 | `values_in_set` | `assert_values_in_set` | `column`, `allowed_values: [a, b, c]` |
@@ -118,23 +141,23 @@ data_source: env:TRAINING_DATA_PATH
 
 ### Data drift
 
-| `assert` value | Maps to | Extra params |
+| `assertion` value | Maps to | `params` keys |
 |----------------|---------|-------------|
 | `no_embedding_drift` | `assert_no_embedding_drift` | `columns: [emb_0, emb_1, ...]`, `reference` (path), `method`, `threshold` |
 
 ### Model assertions
 
-| `assert` value | Maps to | Extra params |
+| `assertion` value | Maps to | `params` keys |
 |----------------|---------|-------------|
 | `metric` | `assert_metric` | `y_true_col`, `y_pred_col`, `metric`, `threshold`, `average` |
-| `no_regression` | `assert_no_regression` | `y_true_col`, `y_pred_col`, `baseline` (float or path), `metric`, `tolerance` |
+| `no_regression` | `assert_no_regression` | `y_true_col`, `y_pred_col`, `baseline` (float or path), `metric`, `tolerance`, `average` |
 | `no_bias` | `assert_no_bias` | `y_true_col`, `y_pred_col`, `sensitive_col`, `method`, `threshold` |
-| `calibration` | `assert_calibration` | `y_true_col`, `y_prob_col`, `max_error`, `n_bins` |
+| `calibration` | `assert_calibration` | `y_true_col`, `y_prob_col`, `max_error`, `n_bins`, `method` |
 | `no_overfitting` | `assert_no_overfitting` | `train_score`, `test_score`, `max_gap`, `metric_name` |
 
 ### Training assertions
 
-| `assert` value | Maps to | Extra params |
+| `assertion` value | Maps to | `params` keys |
 |----------------|---------|-------------|
 | `no_train_test_overlap` | `assert_no_train_test_overlap` | `test_data` (path), `key_cols: [col1, col2]` |
 | `temporal_split` | `assert_temporal_split` | `test_data` (path), `time_col` |
@@ -142,7 +165,7 @@ data_source: env:TRAINING_DATA_PATH
 
 ### Monitor assertions
 
-| `assert` value | Maps to | Extra params |
+| `assertion` value | Maps to | `params` keys |
 |----------------|---------|-------------|
 | `no_degradation` | `assert_no_degradation` | `column` or `metric_history: [0.9, 0.89, ...]`, `window`, `max_decline` |
 | `sla` | `assert_sla` | `latency_p99`, `error_rate`, `thresholds: {latency_p99_ms: 500}` |

@@ -1526,7 +1526,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 
 ## MCP Tools (13)
 
-### `mltk_scan` (server.py:413)
+### `mltk_scan` (server.py:622)
 
 > Return findings from a JSON scan report or a static Python file listing.
 
@@ -1535,7 +1535,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | path | `str` | *required* |
 | scanners | `str` | `'all'` |
 
-### `mltk_test` (server.py:489)
+### `mltk_test` (server.py:747)
 
 > Run .py tests via pytest, or parse a YAML suite (no execution).
 
@@ -1544,7 +1544,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | suite_path | `str` | *required* |
 | verbose | `bool` | `False` |
 
-### `mltk_list` (server.py:592)
+### `mltk_list` (server.py:850)
 
 > List available mltk assertions for ML testing.
 
@@ -1553,7 +1553,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | filter_text | `str` | `''` |
 | domain | `str` | `''` |
 
-### `mltk_eval` (server.py:637)
+### `mltk_eval` (server.py:917)
 
 > Run a scorer-pipeline eval with an explicit model mode.
 
@@ -1565,7 +1565,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | model_mode | `str` | `'passthrough'` |
 | model_ref | `str` | `''` |
 
-### `mltk_dataset` (server.py:760)
+### `mltk_dataset` (server.py:1040)
 
 > Get info about a registered evaluation dataset with quality metrics.
 
@@ -1574,7 +1574,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | name | `str` | *required* |
 | version | `str` | `''` |
 
-### `mltk_report` (server.py:813)
+### `mltk_report` (server.py:1093)
 
 > Generate a formatted ML test report from scan or test results.
 
@@ -1584,7 +1584,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | description | `str` | `''` |
 | results_json | `str` | `''` |
 
-### `mltk_suggest` (server.py:886)
+### `mltk_suggest` (server.py:1188)
 
 > Get fix suggestions already attached to a finding JSON.
 
@@ -1594,7 +1594,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | category | `str` | `''` |
 | max_results | `int` | `5` |
 
-### `mltk_experiment` (server.py:973)
+### `mltk_experiment` (server.py:1283)
 
 > Rank fix suggestions for a finding using heuristic scoring.
 
@@ -1605,13 +1605,13 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | max_results | `int` | `5` |
 | sandbox | `bool` | `False` |
 
-### `mltk_workflow` (server.py:1125)
+### `mltk_workflow` (server.py:1450)
 
 > Return the canonical mltk agent workflow.
 
 *No parameters.*
 
-### `mltk_create_pr` (server.py:1175)
+### `mltk_create_pr` (server.py:1500)
 
 > Create a GitHub PR with a fix for a scan finding.
 
@@ -1623,7 +1623,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | base_branch | `str` | `'main'` |
 | draft | `bool` | `True` |
 
-### `mltk_create_issue` (server.py:1218)
+### `mltk_create_issue` (server.py:1543)
 
 > Create an issue ticket from a scan finding.
 
@@ -1635,7 +1635,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | config_json | `str` | `'{}'` |
 | pr_url | `str` | `''` |
 
-### `mltk_container_scan` (server.py:1257)
+### `mltk_container_scan` (server.py:1584)
 
 > Scan a container image for vulnerabilities and secrets using Trivy.
 
@@ -1645,7 +1645,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | max_critical | `int` | `0` |
 | max_high | `int` | `0` |
 
-### `mltk_import` (server.py:1317)
+### `mltk_import` (server.py:1644)
 
 > Import a dataset into an mltk pytest suite and eval dataset.
 
@@ -1675,35 +1675,35 @@ Listed rows are invocable leaf paths (top-level commands and group subcommands).
 
 | # | Command | Line | Description |
 |---|---------|------|-------------|
-| 1 | `mltk chat` | 695 | Interactive Q&A about test results. |
-| 2 | `mltk compliance` | 321 | Generate EU AI Act compliance report. |
-| 3 | `mltk compliance-gap` | 838 | Run compliance gap analysis across frameworks. |
-| 4 | `mltk compliance-pdf` | 822 | Convert HTML compliance report to print-ready PDF. |
+| 1 | `mltk chat` | 702 | Interactive Q&A about test results. |
+| 2 | `mltk compliance` | 328 | Generate EU AI Act compliance report. |
+| 3 | `mltk compliance-gap` | 845 | Run compliance gap analysis across frameworks. |
+| 4 | `mltk compliance-pdf` | 829 | Convert HTML compliance report to print-ready PDF. |
 | 5 | `mltk container scan` | 33 | Scan a container image for vulnerabilities and secrets. |
-| 6 | `mltk contract generate-tests` | 405 | Generate pytest test file from a data contract. |
-| 7 | `mltk contract init` | 356 | Scaffold an example data contract YAML file. |
-| 8 | `mltk contract validate` | 382 | Validate a data file against a contract. |
-| 9 | `mltk docs build` | 482 | Build static HTML documentation (source checkout only). |
-| 10 | `mltk docs open` | 505 | Build docs, serve them locally, and open a browser (source checkout only). |
-| 11 | `mltk docs serve` | 457 | Serve documentation locally with hot reload (source checkout only). |
+| 6 | `mltk contract generate-tests` | 412 | Generate pytest test file from a data contract. |
+| 7 | `mltk contract init` | 363 | Scaffold an example data contract YAML file. |
+| 8 | `mltk contract validate` | 389 | Validate a data file against a contract. |
+| 9 | `mltk docs build` | 489 | Build static HTML documentation (source checkout only). |
+| 10 | `mltk docs open` | 512 | Build docs, serve them locally, and open a browser (source checkout only). |
+| 11 | `mltk docs serve` | 464 | Serve documentation locally with hot reload (source checkout only). |
 | 12 | `mltk doctor` | 208 | Diagnose ML testing environment. |
 | 13 | `mltk drift` | 123 | Compare two datasets for distribution drift. |
-| 14 | `mltk fda-audit` | 799 | Generate FDA 21 CFR Part 11 audit trail. |
-| 15 | `mltk grafana-export` | 1047 | Export a Grafana dashboard JSON for mltk metrics. |
-| 16 | `mltk import` | 692 | Import a dataset, preview mapping, build a suite, and emit pytest. |
+| 14 | `mltk fda-audit` | 806 | Generate FDA 21 CFR Part 11 audit trail. |
+| 15 | `mltk grafana-export` | 1054 | Export a Grafana dashboard JSON for mltk metrics. |
+| 16 | `mltk import` | 699 | Import a dataset, preview mapping, build a suite, and emit pytest. |
 | 17 | `mltk init` | 42 | Scaffold mltk.yaml + example test file. |
-| 18 | `mltk list` | 1273 | List all available mltk assertions. |
-| 19 | `mltk model-card` | 287 | Generate a Google Model Card from test results JSON. |
-| 20 | `mltk notify slack` | 620 | Send test results (or a custom message) to Slack. |
-| 21 | `mltk registry list` | 598 | List all collections in the registry. |
-| 22 | `mltk registry pull` | 583 | Pull a named collection from the registry into a local directory. |
-| 23 | `mltk registry push` | 558 | Push a directory of test files to the registry as a named collection. |
+| 18 | `mltk list` | 1281 | List all available mltk assertions. |
+| 19 | `mltk model-card` | 294 | Generate a Google Model Card from test results JSON. |
+| 20 | `mltk notify slack` | 627 | Send test results (or a custom message) to Slack. |
+| 21 | `mltk registry list` | 605 | List all collections in the registry. |
+| 22 | `mltk registry pull` | 590 | Pull a named collection from the registry into a local directory. |
+| 23 | `mltk registry push` | 565 | Push a directory of test files to the registry as a named collection. |
 | 24 | `mltk scan` | 80 | Quick data quality scan on a CSV/Parquet file. |
-| 25 | `mltk scan-model` | 1072 | Scan a model for issues and generate tests. |
+| 25 | `mltk scan-model` | 1079 | Scan a model for issues and generate tests. |
 | 26 | `mltk score` | 191 | Show the ML Test Score rubric and how to generate scores. |
-| 27 | `mltk server` | 707 | Start the mltk server platform. |
-| 28 | `mltk server-backup` | 768 | Back up the server database (safe while the server is running). |
-| 29 | `mltk server-create-key` | 730 | Generate an API key for the mltk server. |
+| 27 | `mltk server` | 714 | Start the mltk server platform. |
+| 28 | `mltk server-backup` | 775 | Back up the server database (safe while the server is running). |
+| 29 | `mltk server-create-key` | 737 | Generate an API key for the mltk server. |
 | 30 | `mltk test` | 249 | Run YAML-defined test suite. |
 | 31 | `mltk version` | 35 | Show mltk version. |
 
@@ -1959,7 +1959,7 @@ Listed rows are invocable leaf paths (top-level commands and group subcommands).
 | enabled_scanners | `list[str] | None` | `None` |
 | disabled_scanners | `list[str] | None` | `None` |
 
-### `ScanContext` (scan/config.py:109)
+### `ScanContext` (scan/config.py:118)
 > Everything a scanner might need, pre-computed by the engine.
 
 | Field | Type | Default |
@@ -1977,7 +1977,7 @@ Listed rows are invocable leaf paths (top-level commands and group subcommands).
 | config | `ScanConfig` |  |
 | seed | `int` |  |
 
-### `ScanReport` (scan/engine.py:69)
+### `ScanReport` (scan/engine.py:73)
 > Aggregated output of a scan run.
 
 | Field | Type | Default |
@@ -1992,7 +1992,7 @@ Listed rows are invocable leaf paths (top-level commands and group subcommands).
 | n_features | `int` | `0` |
 | config | `ScanConfig` | `field(default_factory=ScanConfig)` |
 
-### `ScanEngine` (scan/engine.py:429)
+### `ScanEngine` (scan/engine.py:443)
 > Orchestrates scanners and produces a ScanReport.
 
 *(no dataclass fields)*

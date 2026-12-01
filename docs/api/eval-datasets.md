@@ -1174,4 +1174,3 @@ Research brief: `docs/research/dataset-cards-quality.md`
 - [llm-judge.md](llm-judge.md) — `LLMJudgeScorer` patterns for
   evaluation datasets that lack hard ground-truth targets
 - [pytest-plugin.md](pytest-plugin.md) — pytest plugin configuration
-  for loading pinned dataset versions via `--mltk-yaml`

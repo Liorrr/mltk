@@ -1463,5 +1463,4 @@ grading method rather than a research prototype.
   programmatic pass/fail
 - [behavioral-consistency.md](behavioral-consistency.md) — Behavioral
   assertions that complement eval pipeline grading
-- [pytest-plugin.md](pytest-plugin.md) — pytest plugin configuration and
-  `--mltk-yaml` flag for YAML-driven eval
+- [pytest-plugin.md](pytest-plugin.md) — pytest plugin configuration

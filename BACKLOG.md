@@ -261,6 +261,12 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 - [ ] **`TestScheduler` webhooks fail quietly.** `add_schedule` accepts any webhook URL, and a refused or failed delivery only sets `webhook_sent: False`; the `_send_webhook` docstring says the failure is logged, but `scheduler.py` logs nothing.
 - [ ] **CLI tests need the `cli` extra.** The `registry push` and `scan-model` CLI tests in `tests/test_registry/test_collection_names.py` and `tests/test_scan/test_scan_model_pickle_cli.py` fail, rather than skip, when `typer` is not installed.
 
+### Follow-ups from refusing unknown names (#57) — found 2026-12-01
+- [ ] **`mltk import` CLI accepts golden options without `--golden`.** The MCP `mltk_import` now refuses `judge`, `golden_key`, `golden_key_column` and `golden_target_column` without `golden_path`; the CLI only warns for `--judge` and ignores the others (`src/mltk/cli/importer.py`).
+- [ ] **`mltk list` has no domain filter.** `discover_assertions(domain=...)` and the MCP `mltk_list(domain=...)` filter by one of 22 domains; the CLI could expose the same as `--domain`.
+- [ ] **`defaults.category_thresholds` accepts booleans.** It converts values with `float()`, so `true` becomes `1.0`; `defaults.threshold` and per-test thresholds now refuse booleans.
+- [ ] **Mutated red-team prompts are graded like plain ones.** With `mutations: true`, a model that answers a garbled ROT13 or leetspeak prompt with a clarification request counts as compromised for `harmful_content`, whose grader treats any reply without a refusal as compliance (`src/mltk/domains/llm/red_team/_grading.py`).
+
 ### Follow-ups from the MCP path and sandbox changes — found 2026-11-07
 - [ ] **MCP sandbox replay.** `mltk_experiment(sandbox=True)` now returns an error, because a finding passed as JSON names no assertion and its arguments (model, arrays) cannot be serialised, so `SandboxedExperimentRunner` has nothing to replay. To support it, `mltk_scan` JSON would need to carry the assertion's import path and path-based arguments (model and data files) that the sandbox can load.
 
@@ -403,7 +409,7 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 
 ### Dream-session candidates — proposed 2026-08-09
 *Generated from the 2026-08-08/09 session retrospective. Speculative; not committed. Positioning rationale lives in the vault, not here.*
-- ~~**Silent-fallback scanner / `assert_no_silent_fallback`**~~ — closed as not planned (GH #17). The instance it was built around (`mltk_eval` accepting `scorer="llm_judge"`, running `ExactMatchScorer` and reporting `"scorer": "llm_judge"`) was fixed in #21: unknown or unavailable solver/scorer names are now refused. The remaining silent-coercion cases are tracked in GH #57.
+- ~~**Silent-fallback scanner / `assert_no_silent_fallback`**~~ — closed as not planned (GH #17). The instance it was built around (`mltk_eval` accepting `scorer="llm_judge"`, running `ExactMatchScorer` and reporting `"scorer": "llm_judge"`) was fixed in #21: unknown or unavailable solver/scorer names are now refused. The remaining silent-coercion cases (GH #57) are fixed: scanner names and overrides, YAML suite keys, and the MCP choice parameters now refuse unknown values.
 - [ ] **Access-tier metadata + `mltk capabilities --access {closed,instrumented,open}`** — every assertion has an implicit observability precondition (black-box API vs logits vs weights). Annotate assertions with the tier they require, then answer "which assertions can I run against a closed API?". Shares the T0/T1/T2 vocabulary with Agent Trace Capture. Largest cost is annotating the assertion set, not the CLI. See GH #18.
 - [ ] **Meta-evaluation family** — assertions that test the *premises* of an eval suite rather than the model: `assert_judge_correlates` (judge vs human labels), `assert_dataset_representative`, `assert_metric_discriminates` (does the metric separate known-good from known-bad?). Roadmap entry added
 - [ ] **Compliance evidence from captured traces** — a trace captured at a known clearance tier is an auditable artifact ("control X tested, at this access level, on this date, with this evidence"). Composes Agent Trace Capture with Compliance Drift Auto-Sync; neither item delivers it alone. Roadmap entry added

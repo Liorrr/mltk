@@ -147,18 +147,21 @@ data_source: data/training.csv
 
 tests:
   - name: "Schema matches spec"
-    assert: schema
-    expected:
-      id: int64
-      score: float64
+    assertion: schema
+    params:
+      expected:
+        id: int64
+        score: float64
 
   - name: "No nulls in labels"
-    assert: no_nulls
-    columns: [label]
+    assertion: no_nulls
+    params:
+      columns: [label]
 
   - name: "At least 1000 rows"
-    assert: row_count
-    min_rows: 1000
+    assertion: row_count
+    params:
+      min_rows: 1000
 ```
 
 ```bash

@@ -37,29 +37,34 @@ data_source: data/training.csv
 
 tests:
   - name: "Schema matches spec"
-    assert: schema
-    expected:
-      id: int64
-      score: float64
-      label: int64
+    assertion: schema
+    params:
+      expected:
+        id: int64
+        score: float64
+        label: int64
 
   - name: "No nulls in critical columns"
-    assert: no_nulls
-    columns: [id, label]
+    assertion: no_nulls
+    params:
+      columns: [id, label]
 
   - name: "Score in valid range"
-    assert: range
-    column: score
-    min: 0.0
-    max: 1.0
+    assertion: range
+    params:
+      column: score
+      min_val: 0.0
+      max_val: 1.0
 
   - name: "No PII in text fields"
-    assert: no_pii
-    columns: [notes]
+    assertion: no_pii
+    params:
+      columns: [notes]
 
   - name: "At least 1000 rows"
-    assert: row_count
-    min_rows: 1000
+    assertion: row_count
+    params:
+      min_rows: 1000
 ```
 
 Run it:
@@ -68,11 +73,6 @@ Run it:
 mltk test mltk-tests.yaml
 ```
 
-Or run it through pytest for integration with your existing test suite:
-
-```bash
-pytest --mltk-yaml mltk-tests.yaml -v
-```
 
 :point_right: Full reference: [YAML Test Definitions](../api/yaml-tests.md)
 

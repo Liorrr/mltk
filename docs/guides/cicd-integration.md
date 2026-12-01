@@ -300,14 +300,17 @@ Where `tests/ml-quality.yaml`:
 data_source: env:TRAINING_DATA_PATH
 tests:
   - name: Schema check
-    assert: schema
-    expected: { id: int64, score: float64 }
+    assertion: schema
+    params:
+      expected: { id: int64, score: float64 }
   - name: No PII
-    assert: no_pii
-    columns: [email_field, notes]
+    assertion: no_pii
+    params:
+      columns: [email_field, notes]
   - name: Row count
-    assert: row_count
-    min_rows: 1000
+    assertion: row_count
+    params:
+      min_rows: 1000
 ```
 
 ---

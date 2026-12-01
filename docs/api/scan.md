@@ -201,7 +201,7 @@ ways to consume the findings.
 | `to_suite()` | `MltkSuite` | Runnable suite from findings |
 | `to_html(path)` | `str` | Visual HTML report |
 | `to_junit(path)` | `str` | JUnit XML for CI/CD |
-| `exit_code` | `int` | 0=clean, 1=findings, 2=error |
+| `exit_code` | `int` | 0=clean, 1=findings, 2=a scanner errored or no scanner ran |
 
 ### Attributes
 
@@ -233,8 +233,8 @@ config = ScanConfig(
     time_budget_seconds=30.0,
     critical_drop=0.15,
     scanner_config={
-        "slice": {"metric": "f1"},
-        "bias": {"threshold": 0.05},
+        "drift": {"method": "psi"},
+        "calibration": {"max_ece": 0.05},
     },
 )
 
@@ -246,7 +246,7 @@ report = scan(model.predict, X, y, config=config)
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `max_scan_rows` | `int` | `10,000` | Max rows to scan (larger sets are sampled) |
-| `sample_strategy` | `str` | `"stratified"` | How to sample: preserves class proportions |
+| `sample_strategy` | `str` | `"stratified"` | `"stratified"` (preserves class proportions) or `"random"` |
 | `time_budget_seconds` | `float` | `60.0` | Total wall-clock budget for the scan |
 | `per_scanner_timeout` | `float` | `30.0` | Max seconds per individual scanner |
 | `seed` | `int` | `42` | Random seed for reproducibility |
@@ -255,9 +255,44 @@ report = scan(model.predict, X, y, config=config)
 | `min_slice_samples` | `int` | `30` | Min samples in a slice for it to be tested |
 | `critical_drop` | `float` | `0.20` | Absolute performance drop that triggers CRITICAL |
 | `warning_drop` | `float` | `0.10` | Absolute performance drop that triggers WARNING |
-| `scanner_config` | `dict` | `{}` | Per-scanner parameter overrides |
-| `enabled_scanners` | `list[str]` | `None` | If set, ONLY these scanners run |
-| `disabled_scanners` | `list[str]` | `None` | If set, these scanners are skipped |
+| `scanner_config` | `dict` | `{}` | Per-scanner overrides; see [Scanner overrides](#scanner-overrides) |
+| `enabled_scanners` | `list[str]` | `None` | If set, ONLY these scanners run. Not with `disabled_scanners` |
+| `disabled_scanners` | `list[str]` | `None` | If set, these scanners are skipped. Not with `enabled_scanners` |
+
+### Invalid values are refused
+
+`ScanEngine` (and `scan()`, which builds one) checks the config before
+any scanner runs, and raises instead of ignoring a value:
+
+- `ValueError` for a scanner name that is neither built in nor passed in
+  `extra_scanners` or registered with `register_scanner`, in
+  `enabled_scanners`, `disabled_scanners` or `scanner_config`. The
+  message lists the valid names.
+- `ValueError` for an override key a scanner does not read, for both
+  scanner filters set at once, for an empty `enabled_scanners` list, and
+  for a `sample_strategy` other than `"stratified"` or `"random"`.
+- `TypeError` for a filter given as a string (`"slice"`) instead of a
+  list (`["slice"]`), or a `scanner_config` entry that is not a mapping.
+
+The built-in scanner names are `data`, `drift`, `leakage`, `slice`,
+`bias`, `calibration`, `robustness` and `overfit`.
+
+### Scanner overrides
+
+Each built-in scanner accepts only the override keys it reads:
+
+| Scanner | Override keys |
+|---------|---------------|
+| `calibration` | `max_ece`, `n_bins` |
+| `drift` | `method` |
+| `leakage` | `corr_threshold` |
+| `overfit` | `max_gap` |
+| `robustness` | `epsilon`, `stability` |
+| `data`, `slice`, `bias` | none |
+
+A custom scanner can declare `config_keys` (a `frozenset` of key names)
+to get the same check; without it, its overrides are passed through
+unchecked.
 
 ---
 
@@ -444,7 +479,7 @@ Summary: 2 critical, 2 warnings, 1 info
 |------|---------|------|
 | `0` | Clean | No findings at any severity |
 | `1` | Findings | One or more issues detected |
-| `2` | Error | Model/data could not be loaded (including a pickle-format model without `--allow-pickle`), or scan crashed |
+| `2` | Error | Model/data could not be loaded (including a pickle-format model without `--allow-pickle`), a scanner errored, the scan crashed, or no scanner ran (every applicable scanner was skipped, so nothing was checked) |
 
 In CI/CD pipelines, use exit code 1 to fail the build
 when the scan finds issues:
@@ -618,6 +653,11 @@ config = ScanConfig(
     enabled_scanners=["slice", "bias"],
 )
 ```
+
+Set only one of the two. A misspelled name raises `ValueError` with the
+list of valid names, rather than running fewer scanners. If every
+selected scanner is skipped (for example `calibration` without a model
+that has `predict_proba`), the report's exit code is `2`, not a clean `0`.
 
 ### How do I use this in CI/CD?
 
