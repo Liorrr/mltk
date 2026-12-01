@@ -63,7 +63,12 @@ def glob_regex(pattern: str) -> re.Pattern[str]:
 
 
 def normalize(path: str) -> str:
-    """Repo-relative POSIX form with ``.`` and ``..`` components resolved."""
+    """An orchestrator-supplied path or glob in repo-relative POSIX form.
+
+    Surrounding whitespace is dropped and ``.``/``..`` are resolved. Paths that
+    git reports are used exactly as given, since a trailing space is part of a
+    real file name.
+    """
     text = path.strip().replace("\\", "/")
     if not text:
         return ""
@@ -165,7 +170,7 @@ def report_problems(text: str | None) -> list[str]:
 def check(paths: list[str], owned: list[str], tests_ran: list[str],
           report: str | None) -> list[str]:
     """Return every problem found; an empty list means the worker output passes."""
-    paths = sorted({normalize(path) for path in paths if normalize(path)})
+    paths = sorted({path for path in paths if path})
     if not paths:
         return ["no changes against the base commit"]
     problems = [f"outside owned paths: {path}" for path in outside_owned(paths, owned)]
@@ -214,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     problems = check(paths, args.owned, args.tests_ran, report)
     if args.json:
         print(json.dumps({"result": "fail" if problems else "pass",
-                          "paths": sorted(set(map(normalize, paths))),
+                          "paths": sorted(set(paths)),
                           "problems": problems}, indent=2))
     elif problems:
         print("check_worker: FAIL")

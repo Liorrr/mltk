@@ -343,3 +343,16 @@ def test_report_title_must_not_be_a_placeholder(title, ok):
     report = REPORT.replace("## Report: scan fixes", f"## Report: {title}")
     problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
     assert problems == ([] if ok else ["report title is a <placeholder>"])
+
+
+@pytest.mark.parametrize(("path", "owned", "ok"), [
+    ("docs/a.md ", "docs/a.md", False),   # a different file, named with a trailing space
+    (" docs/a.md", "docs/a.md", False),
+    ("docs/a.md", " docs/a.md ", True),   # orchestrator input is still trimmed
+    ("docs/a.md", "./docs/./a.md", True),
+])
+def test_git_paths_are_used_exactly_as_reported(path, owned, ok):
+    problems = check_worker.check([path], [owned], [], REPORT)
+    assert (problems == []) is ok, problems
+    if not ok:
+        assert problems == [f"outside owned paths: {path}"]
