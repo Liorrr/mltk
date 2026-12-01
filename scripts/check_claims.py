@@ -9,7 +9,8 @@ Scope (tracked files only, so local runs match CI):
 
 Rules:
   speed             "50x faster", "10-100x speedup", "faster than", "under a
-                    second", "runs in 0 ms", and tables of approximate timings.
+                    second", "runs in 0 ms", "~14ms per pair", "from ~30s to
+                    <5s", and approximate timings in table cells ("~50ms").
   competitive       "no other ... tool", "competitors", "first-mover", "the
                     only ... library that ...", "<tool> cannot/lacks/does not".
   comparison-table  a Markdown table that sets another tool beside mltk, has a
@@ -65,6 +66,7 @@ _NAME_RE = re.compile(NAME)
 _NOUN = (r"(?:tools?|toolkits?|frameworks?|librar(?:y|ies)|providers?|generators?"
          r"|platforms?|products?|packages?|solutions?)")
 _UNITS = r"(?:µs|us|ms|milliseconds?|s|secs?|seconds?)"
+_TIME_UNITS = r"(?:µs|us|ms|milliseconds?|s|secs?|seconds?|min|mins|minutes?|h|hrs?|hours?)"
 
 _SPEED_RULES = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?<![\w.])\d+(?:\.\d+)?\s*(?:[-–]\s*\d+(?:\.\d+)?\s*)?[x×]\s*"
@@ -83,6 +85,20 @@ _SPEED_RULES = [re.compile(pattern, re.IGNORECASE) for pattern in (
     rf"(?<!\bmust\s)(?<!\bshould\s)(?<!\bto\s)"
     rf"\b(?:runs?|takes?|completes?|finish(?:es)?|executes?)\s+in\s+"
     rf"(?:~|about\s+|under\s+|less\s+than\s+|<\s*)?\d+(?:\.\d+)?\s*{_UNITS}\b",
+    # A verb, not the noun: "for the entire run in milliseconds" is a field description.
+    r"\b(?:runs|completes|finishes|executes)\s+in\s+(?:micro|milli)seconds\b",
+    # A rate: "~14ms per pair", "~1s/pair", "14ms-per-pair".
+    rf"(?<![\w.])[~≈<]?\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*{_TIME_UNITS}"
+    r"\s*(?:/|-?\s*per[-\s]+)(?:pair|text|call|item|sample|row|request|query|document"
+    r"|chunk|evaluation|assertion|test|span)s?\b",
+    # A workload timing: "~2-4 seconds for 500 samples".
+    rf"(?<![\w.])[~≈]\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*{_TIME_UNITS}\s+"
+    r"(?:for|on|with)\s+[\d,.]+[KkMm]?\s+[a-z]",
+    # A before/after timing with an estimate: "from ~30s to <5s". A story with
+    # exact figures ("the total jumped from 45s to 180s") is an example, not a claim.
+    rf"\bfrom\s+[~≈<>]\s*\d+(?:\.\d+)?\s*{_TIME_UNITS}\s+to\s+[~≈<>]?\s*\d+(?:\.\d+)?"
+    rf"\s*{_TIME_UNITS}\b",
+    rf"\bfrom\s+\d+(?:\.\d+)?\s*{_TIME_UNITS}\s+to\s+[~≈<>]\s*\d+(?:\.\d+)?\s*{_TIME_UNITS}\b",
 )]
 
 _COMPETITIVE_RULES = [re.compile(pattern, re.IGNORECASE) for pattern in (
@@ -129,7 +145,7 @@ _COUNT_NOUNS = (
     r"|vulnerabilities|connectors?|calls?|features?|guardrails?)"
 )
 _COUNT_RE = re.compile(
-    rf"(?<![\w.\-/])[~≈]?\d[\d,]*(?:\.\d+)?\+?\s+(?:[\w-]+\s+){{0,2}}?{_COUNT_NOUNS}\b",
+    rf"(?<![\w.\-/])[~≈]?\d[\d,]*(?:\.\d+)?[KkMm]?\+?\s+(?:[\w-]+\s+){{0,2}}?{_COUNT_NOUNS}\b",
     re.IGNORECASE,
 )
 _COUNT_BEFORE = 20  # characters a count may start before the tool's name
@@ -140,9 +156,9 @@ _VERDICT_RE = re.compile(
     r"(?:\s*(?:\(.*\)|[—–:;,-].*))?$",
     re.IGNORECASE,
 )
-_DURATION_RE = re.compile(
-    r"^[~<>≈≤]\s*\d+(?:\.\d+)?\s*(?:µs|us|ms|s|secs?|seconds?|min|mins|minutes?|h|hrs?"
-    r"|hours?)$",
+_DURATION_RE = re.compile(  # "~50ms", "<1ms", "~5-10s (model download)", "~14ms/pair"
+    rf"^[~<>≈≤]\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*{_TIME_UNITS}"
+    r"(?:\s*(?:/|per\s+)\w+)?(?:\s*\(.*\))?$",
     re.IGNORECASE,
 )
 _SEPARATOR_CELL = re.compile(r"^:?-+:?$")
@@ -348,11 +364,16 @@ def _scan_table(unit: _Unit, caption: str, report, root: Path, today: date) -> N
     for number, raw, cells in rows:
         evidence = f"{raw}\n{caption}"
         text = " | ".join(_clean(cell) for cell in cells)
-        for start, end, rule in _text_matches(text):
+        matches = _text_matches(text)
+        for start, end, rule in matches:
             if not _backed(rule, evidence, root, today):
                 report(number, rule, text[start:end])
-        timings = sum(bool(_DURATION_RE.match(_plain_cell(cell))) for cell in cells)
-        if timings >= 2 and not _backed(SPEED, evidence, root, today):
+        # An approximate timing ("~50ms") in a table cell is a measurement; one is
+        # enough. A bare bound ("< 2 min") is a budget unless the row also estimates.
+        timings = [_plain_cell(cell) for cell in cells[1:] if _DURATION_RE.match(_plain_cell(cell))]
+        timed = any(cell.startswith(("~", "≈")) for cell in timings)
+        already = any(rule == SPEED for _, _, rule in matches)
+        if timed and not already and not _backed(SPEED, evidence, root, today):
             report(number, SPEED, text)
 
     verdicts = any(_is_verdict(cell) for _, _, cells in body for cell in cells[1:])

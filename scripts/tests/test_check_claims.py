@@ -79,6 +79,27 @@ MUST_FAIL = {
     ],
     "mcp_evaluation_table.md": [("| Capability | mltk | DeepEval", TABLE)],
     "mcp_evaluation_gap.md": [("and nobody validates that", COMPETITIVE)],
+    "mcp_evaluation_deepeval_section.md": [("DeepEval (8.6K GitHub stars) shipped", COUNT)],
+    "pii_ner_performance.md": [
+        ("| `regex` | ~1ms |", SPEED),
+        ("| `ner` | ~50-100ms", SPEED),
+        ("| 10 | <10ms |", SPEED),
+        ("| 10,000 | ~10s |", SPEED),
+    ],
+    "behavioral_consistency_fast.md": [
+        ("No 14ms-per-pair", SPEED),
+        ("no 500ms-per-pair NLI overhead", SPEED),
+    ],
+    "behavioral_consistency_methods.md": [
+        ('| `"embedding"` |', SPEED),
+        ('| `"entailment"` |', SPEED),
+        ('| `"judge"` |', SPEED),
+    ],
+    "behavioral_consistency_gpu.md": [("~14ms per pair. Entailment takes", SPEED)],
+    "synthetic_qa_modes.md": [("| **LLM** |", SPEED)],
+    "container_scanning_cache.md": [("cut scan time from ~30s to <5s", SPEED)],
+    "rag_evaluation_ci_gate.md": [("runs in milliseconds", SPEED)],
+    "s72_mmd_performance.md": [("~2-4 seconds for 500 samples", SPEED)],
     "mcp_evaluation_resource_access.md": [
         ("unique to mltk -- no other testing tool", COMPETITIVE),
     ],
@@ -420,6 +441,17 @@ MUST_PASS = [
     # Timing that is configuration, not a performance claim.
     ("docs/api/example.md", "| Parameter | Default | Description |\n|---|---|---|\n"
      "| `timeout` | `30s` | Per-request timeout |\n| `retry_after` | `5s` | Back-off |\n"),
+    ("docs/api/github-app.md", "Private Key (.pem) + App ID --> JWT (valid ~10 min)\n"),
+    ("docs/api/inference-throughput.md", "| Parameter | Type | Default | Description |\n"
+     "|---|---|---|---|\n| `duration` | `float` | `5.0` | Test duration in seconds |\n"),
+    ("docs/api/portal-scheduler.md", "| Use case | Interval | Why |\n|---|---|---|\n"
+     "| Monitoring display | 60s | Low overhead for wall-mounted screens |\n"),
+    ("docs/api/pii-ner.md", "| Method | Approximate RAM |\n|---|---|\n"
+     "| `regex` | Negligible |\n| `ner` | ~500 MB (spaCy model) |\n"),
+    ("docs/api/example.md", "Set a 30 s timeout per request and retry after 5 s.\n"),
+    ("docs/api/observability.md", "Phoenix renders 4K screenshots of each span.\n"),
+    ("docs/guides/demo-script.md", '### Beat 6: "The Full Picture" (~1 min)\n'),
+    ("docs/api/s72-enhancements.md", "- O(n^2) in sample count (kernel matrix computation)\n"),
 ]
 
 
@@ -558,6 +590,39 @@ def test_count_far_from_tool_name_passes_but_adjacent_count_fails(tmp_path):
     assert scan(passing, tmp_path, "docs/index.md") == []
     failing = "Observability adapters (Phoenix ships 30 evaluators) and more.\n"
     assert rules_by_line(scan(failing, tmp_path)) == {(1, COUNT)}
+
+
+def test_suffixed_number_passes_but_suffixed_count_fails(tmp_path):
+    passing = "Phoenix renders 4K screenshots of each span.\n"
+    failing = "DeepEval has 8.6K GitHub stars.\n"
+    assert scan(passing, tmp_path) == []
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COUNT)}
+
+
+def test_validity_window_passes_but_rate_and_single_timing_cell_fail(tmp_path):
+    assert scan("The token is valid ~10 min.\n", tmp_path) == []
+    assert rules_by_line(scan("Embedding takes ~14ms per pair.\n", tmp_path)) == {(1, SPEED)}
+    table = "| Method | Speed |\n|---|---|\n| `embedding` | ~14ms/pair |\n"
+    assert rules_by_line(scan(table, tmp_path)) == {(3, SPEED)}
+    assert len(scan(table, tmp_path)) == 1  # one finding per row, not one per rule
+
+
+@pytest.mark.parametrize(("path", "passing"), [
+    ("docs/api/otel.md", "4. Notice the total time jumped from 45s to 180s but have no idea "
+     "which assertion got slower.\n"),
+    ("docs/api/otel.md", "- **Creeping latency.** An assertion that passed for 90 days but "
+     "gradually increased from 2s to 8s.\n"),
+    ("docs/guides/devops-guide.md", "| Marker | Speed | Trigger |\n|---|---|---|\n"
+     "| `ml_smoke` | < 2 min | Every commit |\n| `ml_slow` | > 30 min | Nightly only |\n"),
+    ("src/mltk/core/suite.py", "        duration_ms: Wall-clock time for the entire run in "
+     "milliseconds.\n"),
+])
+def test_example_figures_and_budgets_pass_but_estimates_fail(path, passing, tmp_path):
+    assert scan(passing, tmp_path, path) == []
+    for failing in ("Caching cuts scan time from ~30s to <5s.\n",
+                    "No LLM calls, so the gate runs in milliseconds.\n",
+                    "| Texts | regex | ner |\n|---|---|---|\n| 10 | <10ms | ~0.5-1s |\n"):
+        assert {rule for _, rule in rules_by_line(scan(failing, tmp_path))} == {SPEED}
 
 
 def test_config_duration_passes_but_timing_row_fails(tmp_path):
