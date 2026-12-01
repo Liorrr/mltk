@@ -272,7 +272,8 @@ Run a Python test file with pytest, or parse a YAML suite without running it.
 
 - **`.py`** runs `python -m pytest <file> --tb=short -q` (plus `-v` when
   `verbose`) with a 120-second timeout. The response has `mode: "pytest"`,
-  `passed`, `failed` and `total` read from pytest's summary line,
+  `passed` and `failed` read from pytest's summary line, `total` (their
+  sum: skipped and errored tests are not counted, so check `exit_code`),
   `exit_code`, and `output` (the last five lines, or the full log when
   `verbose`).
 - **`.yaml`/`.yml`** must be a mapping with a `tests` list. The response has
