@@ -1526,7 +1526,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 
 ## MCP Tools (13)
 
-### `mltk_scan` (server.py:397)
+### `mltk_scan` (server.py:413)
 
 > Return findings from a JSON scan report or a static Python file listing.
 
@@ -1535,7 +1535,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | path | `str` | *required* |
 | scanners | `str` | `'all'` |
 
-### `mltk_test` (server.py:473)
+### `mltk_test` (server.py:489)
 
 > Run .py tests via pytest, or parse a YAML suite (no execution).
 
@@ -1544,7 +1544,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | suite_path | `str` | *required* |
 | verbose | `bool` | `False` |
 
-### `mltk_list` (server.py:576)
+### `mltk_list` (server.py:592)
 
 > List available mltk assertions for ML testing.
 
@@ -1553,7 +1553,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | filter_text | `str` | `''` |
 | domain | `str` | `''` |
 
-### `mltk_eval` (server.py:621)
+### `mltk_eval` (server.py:637)
 
 > Run a scorer-pipeline eval with an explicit model mode.
 
@@ -1565,7 +1565,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | model_mode | `str` | `'passthrough'` |
 | model_ref | `str` | `''` |
 
-### `mltk_dataset` (server.py:744)
+### `mltk_dataset` (server.py:760)
 
 > Get info about a registered evaluation dataset with quality metrics.
 
@@ -1574,7 +1574,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | name | `str` | *required* |
 | version | `str` | `''` |
 
-### `mltk_report` (server.py:797)
+### `mltk_report` (server.py:813)
 
 > Generate a formatted ML test report from scan or test results.
 
@@ -1584,7 +1584,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | description | `str` | `''` |
 | results_json | `str` | `''` |
 
-### `mltk_suggest` (server.py:870)
+### `mltk_suggest` (server.py:886)
 
 > Get fix suggestions already attached to a finding JSON.
 
@@ -1594,7 +1594,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | category | `str` | `''` |
 | max_results | `int` | `5` |
 
-### `mltk_experiment` (server.py:957)
+### `mltk_experiment` (server.py:973)
 
 > Rank fix suggestions for a finding using heuristic scoring.
 
@@ -1605,13 +1605,13 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | max_results | `int` | `5` |
 | sandbox | `bool` | `False` |
 
-### `mltk_workflow` (server.py:1109)
+### `mltk_workflow` (server.py:1125)
 
 > Return the canonical mltk agent workflow.
 
 *No parameters.*
 
-### `mltk_create_pr` (server.py:1159)
+### `mltk_create_pr` (server.py:1175)
 
 > Create a GitHub PR with a fix for a scan finding.
 
@@ -1623,7 +1623,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | base_branch | `str` | `'main'` |
 | draft | `bool` | `True` |
 
-### `mltk_create_issue` (server.py:1202)
+### `mltk_create_issue` (server.py:1218)
 
 > Create an issue ticket from a scan finding.
 
@@ -1635,7 +1635,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | config_json | `str` | `'{}'` |
 | pr_url | `str` | `''` |
 
-### `mltk_container_scan` (server.py:1241)
+### `mltk_container_scan` (server.py:1257)
 
 > Scan a container image for vulnerabilities and secrets using Trivy.
 
@@ -1645,7 +1645,7 @@ def assert_weight_divergence(weights_a: list[np.ndarray], weights_b: list[np.nda
 | max_critical | `int` | `0` |
 | max_high | `int` | `0` |
 
-### `mltk_import` (server.py:1301)
+### `mltk_import` (server.py:1317)
 
 > Import a dataset into an mltk pytest suite and eval dataset.
 
