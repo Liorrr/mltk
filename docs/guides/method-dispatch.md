@@ -440,34 +440,29 @@ assert_no_hallucination(
 
 ## Speed vs Accuracy
 
-Approximate characteristics per evaluation pair. Actual
-numbers depend on hardware, text length, and model caching.
+What each method does per evaluation pair. Timings depend on hardware, text
+length, and model caching; none are published yet.
 
-| Method | First-call latency | Subsequent calls | Accuracy profile | Dependencies |
-|--------|--------------------|------------------|------------------|--------------|
-| `lexical` | ~0.01ms | ~0.01ms | Exact token match only. Misses synonyms and paraphrases. | None |
-| `embedding` | ~2-5s (model load) | ~14ms | Catches semantic equivalence. Blind to contradictions. | `sentence-transformers` |
-| `nli` | ~3-8s (model load) | ~500ms | Catches equivalence AND contradictions. Best factual metric. | `sentence-transformers` |
-| `llm` | Varies | ~2-5s | Highest accuracy for nuanced tasks. Depends on judge quality. | User-provided |
+| Method | Work per evaluation | Accuracy profile | Dependencies |
+|--------|---------------------|------------------|--------------|
+| `lexical` | Token comparison in Python; no model | Exact token match only. Misses synonyms and paraphrases. | None |
+| `embedding` | Batched embedding of the texts; the model loads on first use | Catches semantic equivalence. Blind to contradictions. | `sentence-transformers` |
+| `nli` | One cross-encoder pass per pair; the model loads on first use | Catches equivalence AND contradictions. Best factual metric. | `sentence-transformers` |
+| `llm` | One judge call per pair | Highest accuracy for nuanced tasks. Depends on judge quality. | User-provided |
 
 :point_right: The `embedding` and `nli` models are cached
-after the first load in a session. Subsequent calls within
-the same process are fast. Across processes, the models are
+after the first load in a session, so later calls in the
+same process skip the load. Across processes, the models are
 cached on disk by `sentence-transformers` in
 `~/.cache/huggingface/`.
 
 ### Batch performance
 
-For large evaluation sets (100+ pairs), `embedding` is
-significantly faster than `nli` because embedding models
-encode all texts in a single batch, while cross-encoder NLI
-evaluates each pair individually.
-
-| Pairs | `lexical` | `embedding` | `nli` | `llm` |
-|-------|-----------|-------------|-------|-------|
-| 10 | <1ms | ~50ms | ~5s | ~30s |
-| 100 | <1ms | ~200ms | ~50s | ~5min |
-| 1000 | ~5ms | ~1.5s | ~8min | ~1hr |
+`embedding` encodes the texts in one batched call, while
+cross-encoder NLI runs once per pair and `llm` makes one
+judge call per pair. For large evaluation sets, use
+`lexical` or `embedding` for broad coverage and keep `nli`
+and `llm` for the pairs that need them.
 
 ---
 

@@ -598,29 +598,19 @@ with the correct install command rather than a cryptic module-not-found error.
 
 ---
 
-## Competitive Comparison
+## Native evaluators or mltk adapters?
 
-mltk assertions as evaluators vs native platform evaluators:
+**When to use Phoenix's own evaluators or Langfuse scoring:** You want the
+evaluator UI built into the platform's span browser and are already paying for
+an LLM API in your stack.
 
-| Dimension | Phoenix native evals | Langfuse scoring | mltk adapters |
-|-----------|---------------------|-----------------|---------------|
-| **LLM dependency** | Built-in LLM classifiers (OpenAI) | Manual score posting (any method) | `judge_fn` callable -- any backend |
-| **Offline / air-gapped** | Requires LLM API | Manual (no API needed for scoring) | Lexical/embedding fallbacks work offline |
-| **Assertion breadth** | LLM quality metrics (relevance, hallucination) | None built-in -- you post scores | 200+ assertions: drift, bias, schema, latency, LLM quality |
-| **pytest native** | Not pytest-aware | Not pytest-aware | First-class pytest plugin |
-| **CI/CD gate** | Custom post-processing needed | Custom post-processing needed | `assert_trace_quality` is a single pytest assert |
-| **Vendor neutral** | Phoenix-specific | Langfuse-specific | Same assertion code works with any backend |
-| **Self-hosted** | YES (local `px.launch_app()`) | YES (Docker) | YES (no SaaS dependency) |
-| **Cost control** | Platform controls LLM judge calls | No built-in LLM calls | You own the `judge_fn` |
-
-**When to use Phoenix native evaluators:** You want the evaluator UI built into Phoenix's
-span browser and are already paying for an LLM API in your stack. The Phoenix UI
-for browsing evaluation results is excellent.
-
-**When to use mltk adapters:** You need more than LLM quality metrics (data drift,
-schema, bias, latency) or you need offline/air-gapped operation, pytest integration,
-or vendor neutrality. The adapters let mltk assertions appear *inside* Phoenix or
-Langfuse rather than competing with them.
+**When to use mltk adapters:** You need more than LLM quality metrics (data
+drift, schema, bias, latency), or you need offline/air-gapped operation, pytest
+integration, or the same assertion code across backends. With the adapters you
+own the `judge_fn`, lexical and embedding fallbacks work offline, and
+`assert_trace_quality` turns a trace into a single pytest assert. The adapters
+let mltk assertions appear *inside* Phoenix or Langfuse rather than competing
+with them.
 
 ---
 

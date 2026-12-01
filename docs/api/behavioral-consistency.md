@@ -12,7 +12,7 @@ Behavioral consistency testing catches these fragile models
 before they reach users. Ask the same question multiple
 ways. If the answers diverge, the model is unreliable.
 
-**No other testing tool ships these as pytest assertions.**
+**Each check is an ordinary pytest assertion.**
 
 **Module:** `mltk.domains.llm.behavioral`
 

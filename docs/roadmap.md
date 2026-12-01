@@ -4,47 +4,22 @@
 
 ---
 
-## Honest Comparison Table
+## Where mltk stands
 
-We believe transparency builds trust. Here's what we have, what we don't, and who does.
+mltk covers the ML lifecycle as pytest assertions; the
+[README scope section](https://github.com/Liorrr/mltk#scope) lists what is in.
+The gaps below come from our own backlog and from user requests.
 
-### Where mltk LEADS (no competitor matches)
-
-| Capability | mltk | Nearest Competitor | Gap |
-|-----------|:----:|-------------------|:---:|
-| Behavioral consistency testing | **6 assertions + ParaphraseGenerator** | Nobody | Only provider |
-| Multi-method dispatch (lexical→NLI→LLM) | **Unified API** | Promptfoo (partial) | Major |
-| Full ML lifecycle coverage | **245 assertions** | Evidently (monitoring) + DeepEval (LLM) | Nobody covers all stages |
-| Compliance test frameworks | **7 built in + custom** | Giskard (platform certs) | Major |
-| Rust acceleration (PyO3) | **Yes** | Nobody | Only provider |
-| Training bug detection | **P0-P2 coverage** | Nobody | Only provider |
-| Model scanning + test generation | **8 scanners** | Giskard (reports only) | We generate committable pytest files |
-| VS Code extension | **Test Inspector** | Nobody (ML testing) | Only provider |
-| YAML test definitions | **All assertion types** | Promptfoo (LLM-only) | Full lifecycle |
-| ParaphraseGenerator | **Built-in** | Nobody | Only provider |
-
-### Where mltk TRAILS (competitors are ahead)
-
-| Capability | mltk Status | Who Leads | Their Approach | Gap Size | Feasibility |
-|-----------|-------------|-----------|---------------|:--------:|:-----------:|
-| **Synthetic test data generation** | `SyntheticQAGenerator` (template + optional `llm_fn`); residual gap vs RAGAS KG / Evol-Instruct product depth | RAGAS, DeepEval, Giskard | Evolutionary Q/A generation from documents | Medium | residual polish |
-| **Dynamic red teaming** | `RedTeamSession` + 55 catalog payloads + mutations + optional `llm_attacker`; not full adaptive agent parity | Giskard (autonomous agents), Promptfoo (135 plugins) | Multi-turn adversarial attack chains that adapt mid-conversation | Large | residual vs GOAT/plugin scale |
-| **MCP evaluation metrics** | **5** MCP-specific assertions shipped (`assert_mcp_*`) | DeepEval (first mover) | MCPUseMetric, MCPTaskCompletionMetric | Small | residual metrics only |
-| **Multimodal evaluation** | Image-text alignment only | DeepEval (5 metrics), Kolena | Text-to-image quality, editing, coherence, helpfulness | Medium | 2 sprints |
-| **LLM observability** | Basic OTLP export | Arize Phoenix, Langfuse (star counts: re-measure before citing) | Real-time trace visualization, span debugging | Large | Integrate, not build |
-| **JSON schema validation** | **Shipped (S96):** `assert_valid_json`, `assert_json_schema`, `assert_pydantic_schema` (regex `assert_output_format` remains complementary) | DeepEval, Promptfoo | JSON Schema, Pydantic model validation | Closed | — |
-| **Cost/token tracking** | **Shipped (S96):** `mltk.cost` + `assert_cost_within` / `assert_token_usage` | Promptfoo, Arize Phoenix | Token counts, dollar costs, budget alerts | Closed | — |
-| **Data quality (standalone)** | ML-focused assertions | Great Expectations | ExpectAI, data profiling, 300+ expectations | N/A | Different market |
-
-### Neutral Comparisons
-
-| Capability | mltk | Competitors | Notes |
-|-----------|:----:|:----------:|-------|
-| RAG evaluation | 5 assertions + method dispatch | RAGAS (~10), DeepEval (similar) | Competitive; our method dispatch is unique |
-| Agent evaluation | 10 agentic assertions | DeepEval (agent metrics), RAGAS (3) | Competitive |
-| LLM safety | Toxicity + hallucination + refusal + taxonomy | Giskard (red team), Promptfoo (vuln scan) | Different approach: we test, they attack |
-| Drift detection | 7 univariate + streaming (ADWIN/CUSUM) | Evidently (20+ methods) | We lead on streaming; they lead on variety |
-| pytest integration | Native plugin | DeepEval (native), others (none) | Tied with DeepEval |
+Other open-source tools work in this space too:
+[Great Expectations](https://github.com/fivetran/great_expectations),
+[Deepchecks](https://github.com/deepchecks/deepchecks),
+[Evidently](https://github.com/evidentlyai/evidently),
+[DeepEval](https://github.com/confident-ai/deepeval),
+[Giskard](https://github.com/Giskard-AI/giskard-oss),
+[RAGAS](https://github.com/vibrantlabsai/ragas),
+[Promptfoo](https://github.com/promptfoo/promptfoo) and
+[Arize Phoenix](https://github.com/Arize-ai/phoenix). Evaluate them against
+your own requirements; this page does not rate them feature by feature.
 
 ---
 
@@ -55,15 +30,15 @@ These items are researched but **not committed**. Each includes an honest effort
 ### Tier 1: Closing Critical Gaps
 
 #### Synthetic Test Data Generation
-*Status: Shipped (S76+) — residual depth vs RAGAS/DeepEval*
+*Status: Shipped (S76+) — residual polish*
 
 Auto-generate Q/A evaluation datasets from document corpora. Teams evaluating RAG systems need labeled test data — today they build it manually or use RAGAS/DeepEval.
 
 **What ships today:** `SyntheticQAGenerator` in `mltk.domains.llm.synthetic` with template mode (zero-dep, deterministic) and optional `llm_fn: Callable[[str], str]` (provider-agnostic). Multiple question types (factual, reasoning, multi-hop, counterfactual, out-of-scope, conversational, distracting). Output feeds existing RAG assertions (`assert_faithfulness`, `assert_answer_relevancy`, etc.).
 
-**What competitors still lead on:** RAGAS knowledge-graph evolution (simple → multi-context), DeepEval multi-stage Synthesizer styling, Giskard RAGET component-targeted question types at product depth. mltk residual work is polish/coverage, not a greenfield build.
+**Residual work:** knowledge-graph question evolution (simple → multi-context), multi-stage synthesizer styling, and component-targeted question types. This is polish and coverage, not a greenfield build.
 
-**Differentiator:** Provider-agnostic `llm_fn` / template base case without locking users into a vendor LLM client.
+**Design:** Provider-agnostic `llm_fn` / template base case without locking users into a vendor LLM client.
 
 *Research brief: `docs/research/` — synthetic data generation (9 sources)*
 
@@ -79,19 +54,19 @@ Automated adversarial testing with static catalog + multi-turn sessions + encodi
 - Optional `llm_attacker` on `assert_red_team_resilient` (opt-in; base case needs no external API)
 - Assertions: `assert_red_team_resilient`, `assert_no_session_jailbreak`, OWASP coverage helpers
 
-**Honest residual gaps (still trails Giskard GOAT / Promptfoo plugin scale):**
+**Residual gaps:**
 1. Fully autonomous adaptive attacker agents (response-conditioned attack graphs at GOAT depth)
-2. Plugin-scale payload generation (Promptfoo-class volume)
+2. Plugin-scale payload generation
 3. Indirect prompt injection via RAG/tools as a first-class product surface
 4. Embedding/vector attacks (OWASP LLM08) as a dedicated suite
-5. Mutation automation at Garak-scale (thousands of auto-generated variants)
+5. Mutation automation at the scale of thousands of auto-generated variants
 
 **Design constraint:** Never require an external API for the base case. Multi-turn and encoding work with `model_fn` alone. LLM-as-attacker is opt-in.
 
 *Research brief: `docs/research/` — dynamic red teaming (18 sources including Garak, PyRIT, DeepTeam, OWASP)*
 
 #### MCP Evaluation Metrics
-*Status: Shipped (S75) — 5 assertions; residual depth vs DeepEval metric suite*
+*Status: Shipped (S75) — 5 assertions; residual metrics*
 
 Test Model Context Protocol tool use correctness — tool selection, argument schema conformance, resource access, context window utilization, error recovery.
 
@@ -103,7 +78,7 @@ Test Model Context Protocol tool use correctness — tool selection, argument sc
 - `assert_mcp_error_recovery`
 - Supporting types: `McpToolCall`, `McpResourceAccess`, `McpTrace`
 
-**Residual vs DeepEval / full MCP surface:** sampling params, multi-server namespace routing depth, session-completion judges, OAuth scope modeling, and additional first-mover metrics. Generic agentic assertions remain complementary, not a substitute for the MCP-specific set above.
+**Residual MCP surface:** sampling params, multi-server namespace routing depth, session-completion judges, OAuth scope modeling, and further MCP-specific metrics. Generic agentic assertions remain complementary, not a substitute for the MCP-specific set above.
 
 *Research brief: `docs/research/` — MCP evaluation (24 sources)*
 
@@ -114,7 +89,7 @@ One-click onboarding: point mltk at a dataset (HuggingFace Hub or local CSV/Parq
 
 **The workflow:** `DatasetImporter` loads and normalizes the source to a common schema (**done, S97**). A column auto-mapper infers field roles (input/prompt, golden/expected, context, label) from name heuristics and dtypes, with a preview the user can override (**done, S97**). A task-type classifier (classification, QA/RAG, summarization, generation, retrieval) generates the matching assertions as both a live suite and a committable pytest file, behind a one-command `mltk import <source>` CLI (**done, S98**, second sprint of the epic). The remaining sprint wires an MCP tool, golden-set binding with an LLM-judge fallback, and the versioned dataset registry (**S99**, third sprint of the epic).
 
-**Differentiator:** competitors require you to hand-write test cases or adopt their dataset format. mltk would turn any public dataset into a runnable eval in one command (`mltk import <source>`) or one MCP call.
+**Goal:** turn any public dataset into a runnable eval in one command (`mltk import <source>`) or one MCP call, instead of hand-writing test cases.
 
 **Approach:** HuggingFace `datasets` adapter first (**done**); pluggable adapters for Kaggle/OpenML/local/object-storage later. Golden-set binding maps references to expected outputs; falls back to LLM-judge scorers when no exact golden exists (**S99**).
 
@@ -164,7 +139,7 @@ Nothing converts between them; `assert_trace_quality` does not import `AgentTrac
 
 Test image generation quality, image-text alignment, visual reasoning, image editing accuracy. Needed for GPT-4o, Claude, Gemini multimodal outputs.
 
-**What DeepEval has that we don't:** 4 LLM-as-Judge image metrics (TextToImage, ImageCoherence, ImageHelpfulness, ImageEditing). All use GPT-4o as the judge — no numerical metrics, purely subjective.
+**Prior art:** LLM-as-judge image metrics for text-to-image quality, image coherence, image helpfulness, and image editing.
 
 **Our approach (2-sprint plan):**
 - Sprint A (LLM-judge path, zero new deps): `assert_prompt_faithfulness`, `assert_image_coherence`, `assert_image_helpfulness`, `assert_image_editing_score`, `assert_vqa_accuracy` — all reuse existing `judge_fn` pattern

@@ -168,8 +168,8 @@ class Storage:
     def save_run(self, project: str, results: list[dict]) -> int:  # type: ignore[type-arg]
         """Save a test run with all results. Returns run_id.
 
-        Uses ``executemany`` for batch-inserting individual results, which is
-        significantly faster than issuing one ``execute`` per row.
+        Inserts the run's individual results with one ``executemany`` call
+        instead of one ``execute`` call per row.
 
         Args:
             project: Project name for grouping runs.

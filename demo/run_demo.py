@@ -344,18 +344,19 @@ def beat_2() -> None:
 #  BEAT 3: Behavioral Consistency
 # ===========================================================
 def beat_3() -> None:
-    # TALK: "Behavioral consistency is our first-mover feature.
-    #        No other tool ships this as pytest assertions.
+    # TALK: "Behavioral consistency: ask the same question
+    #        different ways and assert the answers agree,
+    #        as ordinary pytest assertions.
     #        Research shows 10% accuracy swings from
     #        paraphrasing alone."
     global _tests_passed, _tests_failed, _issues_found
     t0 = time.time()
     _banner(
         3,
-        "Behavioral Consistency -- First-Mover",
+        "Behavioral Consistency",
     )
     print(
-        f"\n  {_BOLD}No other tool{_RESET} ships"
+        f"\n  {_BOLD}Same question, different words:{_RESET}"
         " behavioral consistency as"
         " pytest assertions."
     )
@@ -824,8 +825,9 @@ def beat_5() -> None:
 def beat_6() -> None:
     # TALK: "That's the full pipeline. Data quality, PII,
     #        behavioral consistency, synthetic QA, RAG
-    #        faithfulness, and red team security -- all in
-    #        under a second, all as pytest assertions."
+    #        faithfulness, and red team security -- all
+    #        as pytest assertions. The box shows the time
+    #        this run actually took."
     t0 = time.time()
     _banner(6, "The Full Picture")
 

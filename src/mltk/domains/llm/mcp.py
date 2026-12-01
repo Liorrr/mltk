@@ -7,16 +7,14 @@ client.
 
 **Why MCP testing matters:** Agents regularly make schema-invalid tool
 calls (wrong types, missing required fields), over-fetch resources, and
-retry endlessly on errors.  These are testable, catchable bugs that
-current agentic evaluation frameworks largely ignore.
+retry endlessly on errors.  These are testable, catchable bugs.
 
 This module provides five assertions that validate MCP-specific behavior
 on top of the existing :class:`AgentTrace` infrastructure:
 
-1. **Schema conformance** -- validates tool args against JSON Schema
-   (the single biggest gap vs. competitors like DeepEval, which require
-   manually specifying expected arg values instead of using the schema
-   the server already declares).
+1. **Schema conformance** -- validates tool args against the JSON Schema
+   the server already declares, so nobody has to write out expected
+   argument values by hand.
 2. **Tool selection** -- server-namespace-aware tool matching
    (``"filesystem::read_file"`` routes to the correct server).
 3. **Resource access** -- expected/forbidden URI enforcement and read
@@ -199,12 +197,10 @@ def assert_mcp_tool_schema_conformance(
 ) -> TestResult:
     """Assert that tool arguments conform to the tool's JSON Schema.
 
-    **Why this is the biggest gap in MCP testing today:** DeepEval's
-    ``ToolCallAccuracy`` requires the test author to manually specify
-    every expected argument value.  Schema conformance is fundamentally
-    different -- the schema IS the test.  The MCP server already
-    declares what is valid via ``inputSchema``; this assertion simply
-    validates the agent's arguments against that contract.
+    **Why schema conformance:** the schema IS the test.  The MCP server
+    already declares what is valid via ``inputSchema``; this assertion
+    validates the agent's arguments against that contract, so the test
+    author does not have to list expected argument values by hand.
 
     **What it catches:**
 

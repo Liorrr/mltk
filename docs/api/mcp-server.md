@@ -15,10 +15,10 @@ all through natural-language requests, with no CLI wrappers needed.
 
 ## Why an MCP Server for ML Testing?
 
-No other ML testing toolkit exposes its capabilities as MCP tools. Most
-frameworks require a separate CLI session, a Jupyter notebook, or a Python
-script to run assertions. That breaks AI agent workflows: the agent must
-switch contexts, write a script, and parse unstructured output.
+mltk exposes its capabilities as MCP tools. Without them, an agent has to
+run assertions through a separate CLI session, a Jupyter notebook, or a
+Python script. That breaks AI agent workflows: the agent must switch
+contexts, write a script, and parse unstructured output.
 
 The mltk MCP server makes ML testing **agent-native**:
 
@@ -757,7 +757,7 @@ Agent: "Check data quality before we kick off training."
 ### Workflow 4: Behavioral Consistency Regression
 
 Use after model updates to confirm outputs remain stable across
-semantically equivalent prompts — mltk's first-mover behavioral assertion.
+semantically equivalent prompts, with mltk's behavioral consistency assertions.
 
 ```
 Agent: "Check that the model update didn't break behavioral consistency."
@@ -923,23 +923,11 @@ output from the server is visible in the MCP client's server log panel
 
 ---
 
-## Competitor Comparison
+## Agent-integration design
 
-No other ML testing toolkit currently exposes an MCP server. The landscape
-as of April 2026:
-
-| Toolkit | MCP Server | Agent-native output | `suggested_next_step` |
-|---------|-----------|---------------------|-----------------------|
-| **mltk** | Yes (v0.9.0) | Yes (JSON) | Yes |
-| DeepEval | No | No | No |
-| Evidently AI | No | No | No |
-| Great Expectations | No | No | No |
-| Weights & Biases Weave | No | No | No |
-| Ragas | No | No | No |
-
-The absence of MCP support in competing frameworks means agents using those
-libraries must write Python scripts, parse unstructured output, and manage
-subprocess lifecycles — all of which mltk eliminates by design.
+The tools return agent-native JSON, including a `suggested_next_step`, so an
+agent never has to write Python scripts, parse unstructured output, or
+manage subprocess lifecycles to run assertions.
 
 The agent-integration architecture follows best practices documented in
 arXiv:2602.14878 ("MCP Tool Descriptions Are Smelly!", Feb 2026): tool

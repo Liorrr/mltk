@@ -74,8 +74,7 @@ All from writing M + N + K components rather than M × N × K tests.
 ### What mltk adds
 
 This architecture is inspired by UK AISI's Inspect AI framework (the
-reference implementation in the field) and adapted with three properties
-that no existing framework provides simultaneously:
+reference implementation in the field) and adapted around three properties:
 
 - **pytest-native** — `task.to_test_result(model_fn)` integrates directly
   with pytest, CI gates, and `MltkSuite`. No separate CLI or server.
@@ -755,7 +754,8 @@ testing.
 **When to use:** Subjective quality dimensions that deterministic scorers
 cannot measure — helpfulness, coherence, faithfulness to source material,
 style adherence. Always pair with a deterministic scorer when possible:
-`LLMJudgeScorer` is expensive and slower than `ExactMatchScorer`.
+`LLMJudgeScorer` makes one judge call per sample, while `ExactMatchScorer`
+compares strings locally.
 
 ### Multi-scorer evaluation
 
@@ -1384,44 +1384,26 @@ assert result.metrics["IncludesScorer/accuracy"] == 1.0
 
 ---
 
-## Comparison with Competitors
+## Design choices
 
-mltk's eval pipeline is inspired by and compared against the major
-frameworks in the field:
+The pipeline borrows its solver/scorer split from Inspect AI (see
+[Research Citations](#research-citations)) and adds:
 
-| Feature | Inspect AI | Braintrust | LangSmith | HELM | DeepEval | **mltk** |
-|---------|-----------|-----------|-----------|------|---------|--------|
-| Solver/scorer separation | Yes (async) | Partial | Partial | Yes | No | **Yes** |
-| Pytest-native integration | No | No | No | No | No | **Yes** |
-| Zero external dependencies | No | No | No | No | No | **Yes** |
-| Provider-agnostic model call | Yes | Yes | Yes | Yes | Yes | **Yes** |
-| Multi-scorer per task | Yes | Yes | Yes | Yes | Yes | **Yes** |
-| Built-in LLM-as-judge | Yes | Yes | Yes | No | Yes | **Yes** |
-| Pipeline short-circuiting | Yes | No | No | No | No | **Yes** |
-| CSV/JSON dataset loading | Yes | Yes | Yes | Yes | Yes | **Yes** |
-| Cloud platform required | No | Optional | Optional | No | Optional | **No** |
-| Separate CLI/server | Yes | Yes | Yes | Yes | Optional | **No** |
-
-### What mltk uniquely adds
-
-**pytest-native** — No other framework integrates with pytest as a first
-class citizen. `task.to_test_result()` produces a `TestResult` that
+**pytest-native** — `task.to_test_result()` produces a `TestResult` that
 participates in `MltkSuite`, generates JUnit XML, and raises
 `MltkAssertionError` exactly like all other mltk assertions. Eval results
 live in the same output as data quality tests and model performance tests.
 
-**Zero dependencies** — Inspect AI requires `inspect_ai` (13+ transitive
-dependencies including `rich`, `click`, `pydantic`, async runtimes).
-Braintrust and LangSmith require cloud accounts. mltk's eval pipeline uses
-only Python stdlib — it works anywhere Python 3.11+ works.
+**Zero dependencies** — the eval pipeline uses only the Python standard
+library, so it works anywhere Python 3.11+ works, with no cloud account.
 
-**Full ML lifecycle** — Other eval frameworks are evaluation-only. mltk
-combines the eval pipeline with data quality testing (`assert_no_drift`,
-`assert_schema`), model performance testing (`assert_metric`), inference
-testing (`assert_latency`), and training testing (`assert_no_leakage`) in
-a single tool. One `pytest` command runs the entire ML lifecycle.
+**One tool for the ML lifecycle** — the eval pipeline sits next to data
+quality testing (`assert_no_drift`, `assert_schema`), model performance
+testing (`assert_metric`), inference testing (`assert_latency`), and
+training testing (`assert_no_target_leakage`). One `pytest` command runs
+them all.
 
-**Multi-method dispatch** — mltk's core `assert_*` pattern and the eval
+**Shared result contract** — mltk's core `assert_*` pattern and the eval
 pipeline share the same `TestResult` contract. A single `MltkSuite` can
 mix behavioral assertions, eval pipeline results, and structural model
 checks — all producing comparable, aggregatable metrics.
@@ -1436,8 +1418,8 @@ The mltk eval pipeline synthesizes ideas from three research lineages:
 The primary architectural inspiration. Inspect's Solver/Scorer separation
 — where solvers define prompting strategy and scorers define grading — is
 the core design pattern adapted for mltk. Key differences: mltk is
-synchronous (no async overhead for typical batch sizes), pytest-native
-(no separate `inspect eval` CLI), and zero-dependency.
+synchronous, pytest-native (no separate `inspect eval` CLI), and
+zero-dependency.
 Source: `github.com/UKGovernmentBEIS/inspect_ai`
 Research brief: `docs/research/inspect-ai-solver-scorer.md`
 
@@ -1453,7 +1435,7 @@ Research brief: `docs/research/eval-pipeline-competitors.md`
 The reference for multi-metric evaluation architecture. HELM's strict
 separation between Adapter (prompt construction) and Metric (scoring) —
 using `ScenarioState` as a shared data bus — directly informs mltk's
-`EvalState` design. HELM also established the practice of running 7+
+`EvalState` design. HELM also established the practice of running many
 metric dimensions simultaneously on the same evaluation run.
 Source: `github.com/stanford-crfm/helm`
 Research brief: `docs/research/academic-eval-frameworks.md`

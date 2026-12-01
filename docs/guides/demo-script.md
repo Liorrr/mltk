@@ -108,16 +108,16 @@ Pause. Let hands go up. Nod.
 > "Data quality is the foundation. But what about the model itself?"
 
 #### Transition
-> "Data bugs are one thing. Behavioral bugs are another. This next one is our first-mover feature."
+> "Data bugs are one thing. Behavioral bugs are another. This next one is the one people remember."
 
 ---
 
 ### Beat 3: "Behavioral Consistency" (~3 min) -- THE WOW MOMENT
 
 #### BEFORE running (30 sec)
-> "Behavioral consistency testing. **No other tool ships this as pytest assertions.** Not DeepEval, not Promptfoo, not Giskard. Nobody."
+> "Behavioral consistency testing. **Ask the same question different ways, and assert that the answers agree -- as ordinary pytest assertions.**"
 
-> "Here's the research: NAACL 2025 showed that simply rephrasing a question can swing model accuracy by 10%. Same question, different words, completely different answer. That's a production bug, and nobody tests for it."
+> "Here's the research: NAACL 2025 showed that simply rephrasing a question can swing model accuracy by 10%. Same question, different words, completely different answer. That's a production bug, and an ordinary unit test won't catch it."
 
 *Beat 3 starts automatically.*
 
@@ -137,7 +137,7 @@ Pause. Let hands go up. Nod.
 - "In production, that means your users get different answers depending on when they ask."
 
 #### AFTER (takeaway, 20 sec)
-> "No other tool tests this. You write `assert_paraphrase_invariance`, push to CI, and every commit is checked for behavioral consistency. That's our first-mover advantage."
+> "You write `assert_paraphrase_invariance`, push to CI, and every commit is checked for behavioral consistency."
 
 #### Transition
 > "We can test models. But where does the test data come from? Let me show you automated test generation."
@@ -177,7 +177,7 @@ Pause. Let hands go up. Nod.
 - When encoding mutations run: "Now the clever attacks. Same malicious prompt, but encoded in base64 or ROT13. Attackers use this to bypass safety filters. 30 mutations tested."
 
 #### AFTER (takeaway, 15 sec)
-> "56 attacks in under a second. This is your security gate before deployment. All built-in, all pytest-native. No external attack tools needed."
+> "56 attacks, all built in. This is your security gate before deployment. All built-in, all pytest-native. No external attack tools needed."
 
 #### Transition
 > "Let's see the full picture."
@@ -194,7 +194,7 @@ Pause. Let hands go up. Nod.
   - "4 issues found." (pause)
   - "8 tests passed, 4 failed." (pause)
   - "56 security checks." (pause)
-  - Point at total time: "All of this in under a second."
+  - Point at total time: "That is how long this whole run took, on this laptop."
 
 #### AFTER (the close, 30 sec)
 > "245 assertions. One pip install. Native pytest. You don't learn a new tool -- you write `assert_paraphrase_invariance` the same way you write `assert True`. It runs in CI, it runs locally, it runs in your existing test suite."
@@ -209,7 +209,7 @@ Pause. Let hands go up. Nod.
 
 ### "How does this compare to DeepEval / RAGAS / Promptfoo?"
 
-> "They're LLM-only tools. DeepEval has ~50 LLM metrics, Promptfoo has prompt evaluation with 135 plugins. Both are strong in their lane. But they don't do data quality, drift detection, training bug detection, fairness testing, or compliance frameworks. mltk covers the full ML lifecycle -- 245 assertions from data ingestion to production monitoring. Plus we have 6 behavioral consistency assertions that nobody else ships. And our core has only 2 dependencies -- numpy and pandas. DeepEval requires an LLM for most assertions; mltk works offline by default."
+> "I won't speak for other tools -- their docs say what they cover. Here is what mltk covers: the full ML lifecycle, 245 assertions from data ingestion to production monitoring, including data quality, drift detection, training bug detection, fairness testing and compliance frameworks, plus 6 behavioral consistency assertions. The core has only 2 dependencies -- numpy and pandas -- and the deterministic assertions run offline."
 
 ### "Can I use this with my existing pytest suite?"
 
@@ -217,7 +217,7 @@ Pause. Let hands go up. Nod.
 
 ### "What about performance overhead?"
 
-> "The demo you just saw ran 12 tests including 56 security payloads in under a second. For drift detection and BERTScore, we have a Rust backend via PyO3 that gives 10-100x speedup over pure Python. It falls back to scipy/numpy automatically if Rust isn't compiled. In CI, the overhead is negligible compared to model training time."
+> "The demo you just saw ran 12 tests including 56 security payloads; the summary box showed how long that took on this machine. For drift detection and BERTScore there is an optional Rust backend via PyO3, and mltk falls back to scipy/numpy automatically if it isn't installed. We haven't published timings yet, so time your own suite with and without the extension."
 
 ### "Is this open source? What's the license?"
 
@@ -239,12 +239,12 @@ Pause. Let hands go up. Nod.
 
 ## 5. Closing (1 min)
 
-### Recap the 3 Differentiators (30 sec)
-> "Three things to remember. First: **breadth**. 245 assertions covering the full ML lifecycle. No other tool does data quality AND model testing AND LLM evaluation AND security AND compliance in one package."
+### Recap: 3 Things to Remember (30 sec)
+> "Three things to remember. First: **breadth**. 245 assertions covering the full ML lifecycle: data quality, model testing, LLM evaluation, security and compliance in one package."
 
-> "Second: **behavioral consistency**. 6 assertions that catch models memorizing phrasing instead of learning concepts. We're the first and only tool shipping this as pytest assertions."
+> "Second: **behavioral consistency**. 6 assertions that catch models memorizing phrasing instead of learning concepts, as plain pytest assertions."
 
-> "Third: **red team plus multimodal, zero dependencies**. 56 attack payloads built in, encoding mutations, OWASP mapping -- all running offline with no external APIs. No other tool combines security scanning and evaluation testing in one pip install."
+> "Third: **red team plus multimodal, zero dependencies**. 56 attack payloads built in, encoding mutations, OWASP mapping -- all running offline with no external APIs, in the same pip install as the evaluation tests."
 
 ### Call to Action (15 sec)
 > "`pip install mlspec`. The repo is `Liorrr/mltk` on GitHub. Free for internal use. Star it, try it, break it, tell us what's missing."
@@ -290,14 +290,14 @@ If the demo crashes mid-run:
 - **Beats 1-2:** Steady, informative. You're setting context.
 - **Beat 3:** THIS IS THE PEAK. Raise your voice when you point at the DIVERGENT tag. Slow down. Let the silence after "completely different answer" land for 2 full seconds. This is the moment the audience remembers.
 - **Beat 4:** Back to steady. This is practical, workmanlike. "It just works."
-- **Beat 5:** Slight energy bump -- security is inherently dramatic. "56 attacks in under a second" should sound impressive.
+- **Beat 5:** Slight energy bump -- security is inherently dramatic. "56 attacks, all built in" should sound impressive.
 - **Beat 6:** Calm confidence. You've proven the point. Let the numbers speak.
 
 ### Common Mistakes to Avoid
 - Do NOT read the terminal output verbatim. Summarize and point.
 - Do NOT apologize for the demo being "just a mock model." It demonstrates the assertions, which is the point.
 - Do NOT go deep on implementation details unless asked. Save it for Q&A.
-- Do NOT skip Beat 3. If you're running long, compress Beats 4 and 5 instead. Beat 3 is the differentiator.
+- Do NOT skip Beat 3. If you're running long, compress Beats 4 and 5 instead. Beat 3 is the one people remember.
 
 ---
 
@@ -311,10 +311,10 @@ OPENING: "pytest catches code bugs. mltk catches ML bugs."
 
 BEAT 1:  "The model looks great at 92%. But Group B is at 73%."
 BEAT 2:  "Three lines of code. PII and nulls. No ML expertise needed."
-BEAT 3:  ** PEAK ** "No other tool tests this." Point at DIVERGENT.
+BEAT 3:  ** PEAK ** "Same question, different answer." Point at DIVERGENT.
          Slow down. Let it land.
 BEAT 4:  "Generate test data, test RAG, zero human labeling. Runs in CI."
-BEAT 5:  "56 attacks in under a second. Your security gate."
+BEAT 5:  "56 attacks, all built in. Your security gate."
 BEAT 6:  "245 assertions. One pip install. pytest for ML."
 
 CLOSE:   pip install mlspec | GitHub: Liorrr/mltk | Elastic 2.0

@@ -22,8 +22,8 @@ LLM-as-Judge assertions cover image-text alignment,
 document coherence, image utility, and VQA accuracy.
 v0.9.0 adds four numerical assertions: CLIPScore,
 object hallucination probing (POPE), SSIM edit
-preservation, and OCR accuracy. No competitor provides
-any of these as pytest-native CI assertions.
+preservation, and OCR accuracy, all as pytest-native
+CI assertions.
 
 **Module:** `mltk.domains.multimodal`
 
@@ -74,14 +74,10 @@ for this; v0.9.0 adds the numerical CLIPScore path
 (`assert_clip_score`) with a zero-dependency embeddings
 mode and an optional live CLIP model path.
 
-**The competitor gap.** DeepEval provides 7 multimodal
-metrics, all using LLM-as-Judge (GPT-4V required). No
-open-source tool provides a pytest-native VQA accuracy
-assertion. No competitor provides CLIPScore,
-edit-preservation SSIM, or POPE-style object hallucination
-probing as CI assertions. mltk v0.8.0 establishes the
-LLM-judge path; v0.9.0 delivers the differentiated
-numerical path that DeepEval entirely lacks.
+**Two paths.** mltk v0.8.0 establishes the LLM-judge
+path; v0.9.0 adds the numerical path (CLIPScore,
+edit-preservation SSIM, POPE-style object hallucination
+probing, OCR accuracy), which needs no LLM API key.
 
 ---
 
@@ -341,8 +337,7 @@ Evaluates visual question answering (VQA) accuracy by
 comparing an expected answer against the model's actual
 answer for a single question. Supports two modes:
 normalized exact match (no dependencies) and LLM-judge
-semantic scoring. This is the only pytest-native VQA
-accuracy assertion -- no competitor provides this.
+semantic scoring.
 
 ```python
 from mltk.domains.multimodal import assert_vqa_accuracy
@@ -530,32 +525,15 @@ is provided or pre-computed embeddings are passed.
 
 ---
 
-## Competitive Comparison
+## Capabilities at a glance
 
-| Capability | mltk | DeepEval | Promptfoo | Inspect AI | Giskard |
-|-----------|------|----------|-----------|------------|---------|
-| Pytest-native multimodal | **Yes** | No (custom runner) | No | No | No |
-| LLM-judge assertions | **4** | 7 (GPT-4V only) | 0 | 0 | 0 |
-| VQA accuracy assertion | **Yes (first-mover)** | No | No | No | No |
-| Numerical CLIPScore | **Yes (v0.9.0)** | No | No | No | No |
-| SSIM edit preservation | **Yes (v0.9.0)** | No | No | No | No |
-| POPE hallucination probe | **Yes (v0.9.0)** | No | No | No | No |
-| OCR accuracy (CER/WER) | **Yes (v0.9.0)** | No | No | No | No |
-| NSFW safety gate | Planned | No | No | No | No |
-| Zero-dep path | **Yes** | No | No | No | No |
-| Offline / air-gapped | **Yes (text judge path)** | No | No | No | No |
-
-**The gap DeepEval cannot close:** All 7 DeepEval
-multimodal metrics require GPT-4V -- they are expensive,
-require an OpenAI API key in CI, and cannot run in
-air-gapped or cost-constrained environments. DeepEval has
-no numerical metrics: no CLIPScore, no SSIM, no POPE. The
-numerical path is mltk's first-mover differentiator.
-
-**The gap no other tool has:** `assert_vqa_accuracy` is
-the first pytest-native VQA accuracy assertion. No
-existing open-source testing tool exposes VQA pass/fail
-as a CI assertion.
+- **Pytest-native multimodal assertions**: LLM-judge assertions plus a VQA
+  accuracy assertion (`assert_vqa_accuracy`).
+- **Numerical path (v0.9.0)**: CLIPScore, SSIM edit preservation, POPE
+  hallucination probing, and OCR accuracy (CER/WER). These need no LLM API
+  key, so they run in air-gapped and cost-constrained CI.
+- **Zero-dependency path**, and offline operation on the text judge path.
+- **Planned**: an NSFW safety gate.
 
 ---
 

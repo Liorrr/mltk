@@ -14,12 +14,9 @@ Two modes:
   any ``str -> str`` callable.  Higher quality and diversity.
   Works with OpenAI, Anthropic, Ollama, or any other backend.
 
-Research context:  RAGAS ``TestsetGenerator`` requires a
-knowledge graph (2+ LLM calls per chunk).  DeepEval
-``Synthesizer`` couples to a ``DeepEvalBaseLLM`` subclass.
-mltk uses a simple ``Callable[[str], str]`` -- the same
-pattern as ``ParaphraseGenerator`` -- for zero-framework
-coupling and easy mocking in tests.
+Design note:  LLM mode takes a plain ``Callable[[str], str]``
+-- the same pattern as ``ParaphraseGenerator`` -- so it is not
+coupled to any framework and is easy to mock in tests.
 """
 
 from __future__ import annotations

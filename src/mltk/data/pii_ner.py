@@ -325,8 +325,8 @@ def scan_pii_gliner(
       - Legal: "case number", "court name", "attorney name"
       - Finance: "account number", "routing number", "portfolio id"
 
-    The trade-off: GLiNER is slower than Presidio (~100ms vs ~10ms per
-    text) and has lower precision on standard entities. Use Presidio for
+    The trade-off: GLiNER runs a transformer model on every text and has
+    lower precision on standard entities. Use Presidio for
     general PII; use GLiNER for domain-specific extensions.
 
     Args:

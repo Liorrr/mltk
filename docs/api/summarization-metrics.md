@@ -189,20 +189,19 @@ assert_summary_faithfulness(source, summary, min_faithfulness=0.5)
 
 ---
 
-## Comparison with ROUGE
+## Choosing between ROUGE and the summary metrics
 
-ROUGE (Recall-Oriented Understudy for Gisting Evaluation) is the traditional summarization metric. Here is how mltk's metrics relate:
+ROUGE (Recall-Oriented Understudy for Gisting Evaluation) is the traditional summarization metric. mltk ships it as `assert_rouge` (install `mlspec[nlp]`). Here is how it relates to the `assert_summary_*` assertions on this page:
 
-| Aspect | ROUGE | mltk summarization |
-|--------|-------|--------------------|
+| Aspect | `assert_rouge` (ROUGE) | `assert_summary_*` |
+|--------|------------------------|--------------------|
 | **Approach** | N-gram overlap (ROUGE-1, ROUGE-2, ROUGE-L) | Token-set overlap (unigram) |
-| **Dependencies** | Requires `rouge-score` or similar library | Pure Python, zero dependencies |
-| **Speed** | Fast | Faster (set operations only) |
+| **Dependencies** | `rouge-score`, from the `nlp` extra | Pure Python, zero dependencies |
 | **Reference needed?** | Yes (gold reference summary) | No (compares against source directly) |
 | **Precision/Recall** | ROUGE-P, ROUGE-R, ROUGE-F | Coverage (recall), Faithfulness (precision) |
 | **Compression** | Not measured | Built-in `assert_summary_compression` |
 | **N-gram order** | Captures bigram/trigram patterns | Unigram only (simpler, less sensitive to phrasing) |
 
-**When to prefer mltk metrics:** When you want fast, dependency-free smoke tests that compare the summary directly against the source document (no gold reference needed). Ideal for CI/CD pipelines and automated testing.
+**When to prefer the summary metrics:** When you want dependency-free smoke tests that compare the summary directly against the source document (no gold reference needed). Ideal for CI/CD pipelines and automated testing.
 
-**When to prefer ROUGE:** When you have gold-reference summaries and need n-gram-level evaluation that is sensitive to word order and phrasing.
+**When to prefer `assert_rouge`:** When you have gold-reference summaries and need n-gram-level evaluation that is sensitive to word order and phrasing.

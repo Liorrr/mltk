@@ -7,17 +7,14 @@ those pairs by hand is slow, biased toward the cases you
 already know about, and does not scale past a few dozen
 test cases.
 
-Every major LLM evaluation framework ships a generator
-to solve this: RAGAS has `TestsetGenerator`, DeepEval has
-`Synthesizer`, Giskard has RAGET. All three follow the
-same pipeline -- chunk documents, group related chunks,
-prompt an LLM, filter by quality -- but all three require
-a framework-specific LLM wrapper (LangChain class,
-SDK subclass, or Giskard client) and make an LLM call
-for every test case, including in CI.
+LLM evaluation frameworks ship generators for this --
+RAGAS has `TestsetGenerator`, DeepEval has `Synthesizer`,
+Giskard has RAGET -- and they share a pipeline: chunk
+documents, group related chunks, prompt an LLM, filter by
+quality.
 
-mltk's `SyntheticQAGenerator` closes this gap with two
-design decisions that no competitor matches:
+mltk's `SyntheticQAGenerator` follows the same pipeline
+with two design decisions:
 
 1. **Zero-dependency template mode.** A CI pipeline at
    3 AM should not fail because an LLM API is unavailable.
@@ -198,12 +195,9 @@ hallucinating false facts. In template mode, the question
 template is "What would change if {extracted noun} were
 not present?" LLM mode produces richer hypotheticals.
 
-**OUT_OF_SCOPE** is unique to mltk among open-source
-generators. RAGAS and DeepEval do not generate
-out-of-scope questions in their base libraries. Giskard's
-Hub product does but the OSS library is weaker here.
-mltk generates OOS questions in Sprint 1, making it the
-earliest-available first-mover on this type. The reference
+**OUT_OF_SCOPE** questions test whether the system
+declines to answer when the context lacks the
+information. The reference
 answer for OOS questions is always "This information is
 not available in the provided context."
 
@@ -489,9 +483,8 @@ tokens per word ratio). For models with a 512-token
 context window, use `chunk_size=350` as a conservative
 setting.
 
-RAGAS uses 1000 tokens and DeepEval uses 1024 tokens by
-default, but those defaults are tuned for retrieval, not
-question generation. Smaller chunks produce more focused,
+Chunk sizes tuned for retrieval are larger than question
+generation needs. Smaller chunks produce more focused,
 answerable questions. 512 words (default) is recommended
 for question generation.
 
@@ -552,10 +545,9 @@ answer is derived from the same chunk pattern), and
 self-containment is enforced by template design (each
 question includes the topic noun from the chunk).
 
-**Design note:** DeepEval uses a two-stage quality filter
-with up to 3 retries and a 0.5 threshold. mltk uses 1
-retry and a 0.6 threshold -- stricter on quality, fewer
-LLM calls per pair. This is the right tradeoff for
+**Design note:** the two-stage quality filter follows
+DeepEval's Synthesizer design. mltk uses 1 retry and a
+0.6 threshold, which keeps LLM calls per pair low for
 CI-adjacent usage where API cost matters.
 
 **Citation:** DeepEval Synthesizer two-stage quality
@@ -567,9 +559,8 @@ filter (deepeval.com/docs/synthesizer-generate-from-docs,
 ## Integration with mltk Assertions
 
 `QAPair` feeds directly into mltk's existing assertion
-library. This is mltk's key differentiator: generation
-and evaluation are in the same library, with the same
-API style, no framework switching.
+library. Generation and evaluation are in the same
+library, with the same API style, no framework switching.
 
 ### Full RAG pipeline test
 
@@ -719,9 +710,8 @@ if pair is not None:
 reliable predictor of retrieval pipeline quality. A
 RAG system that retrieves the right single chunk but
 fails to synthesize across two chunks will answer
-multi-hop questions incorrectly. RAGAS and DeepEval
-both support multi-hop generation but require LangChain
-or a subclassed LLM wrapper. mltk requires a callable.
+multi-hop questions incorrectly. mltk's multi-hop
+generation needs only a callable LLM function.
 
 **Citation:** Mavi et al. (arXiv 2022, 2204.09140) --
 multi-hop question answering benchmark survey.
@@ -780,9 +770,7 @@ for pair in turns:
 evaluated on isolated questions -- users follow up,
 refine, and explore. Conversational goldens test
 whether the RAG pipeline degrades across a session.
-DeepEval added conversational support in 2025; RAGAS
-does not support it in the base library. mltk's
-implementation requires no framework wrapper.
+mltk's implementation requires no framework wrapper.
 
 **Citation:** Adlakha et al. 2022 (QReCC) --
 conversational question answering benchmark. Conv-MIX
@@ -849,13 +837,10 @@ if pair is not None:
 retrieval failures that factual questions miss. A
 retriever that scores chunks by superficial term
 overlap will prefer the distractor when it shares
-more keywords with the question. No other open-source
-generator produces distractor pairs in the base
-library -- this is a first-mover capability for mltk.
+more keywords with the question.
 
-**Citation:** Giskard RAGET (2024) -- notes distractor
-chunks as a known retrieval failure mode but does not
-generate them in the OSS library. Jia & Liang 2017
+**Citation:** Giskard RAGET (2024) -- describes distractor
+chunks as a known retrieval failure mode. Jia & Liang 2017
 (adversarial SQuAD) -- established distractor insertion
 as the canonical probe for retrieval robustness.
 
@@ -891,47 +876,24 @@ distractor; for explicit distractor control, call
 
 ---
 
-## Competitive Comparison
+## Design notes
 
-| Feature | mltk | RAGAS | DeepEval | Giskard |
-|---------|:----:|:-----:|:--------:|:-------:|
-| Zero-dep template mode | **Yes** | No | No | No |
-| LLM coupling | `Callable[[str], str]` | `LangchainLLMWrapper` | `DeepEvalBaseLLM` subclass | Giskard LLM client |
-| Out-of-scope questions (OSS) | **Yes** | No | No | Weak |
-| pytest-native output | **Yes** | No | No | No |
-| Direct assertion integration | **Yes** | No | No | No |
-| Quality filter | Two-stage, 1 retry | Implicit | Two-stage, 3 retries | Implicit |
-| Default chunk size | 512 words | 1000 tokens | 1024 tokens | Unspecified |
-| Multi-hop questions | Yes | Yes | Yes (evolution) | Yes |
-| Counterfactual questions | Yes | No | Yes (evolution) | No |
-| Conversational goldens | **Yes (S77)** | No (v0.2.x) | Yes (2025) | Yes |
-| Distracting questions (OSS) | **Yes (S77)** | No | No | No |
+**Zero-dependency template mode** generates deterministic,
+reproducible QA pairs with no network access, so a CI
+pipeline that cannot afford API calls or cannot reach
+external services still gets test data.
 
-**Zero-dep template mode** is mltk's strongest
-differentiator. All three competitors require an LLM API
-call to generate anything. A CI pipeline that cannot
-afford API calls or cannot reach external services gets
-nothing from RAGAS, DeepEval, or Giskard. mltk generates
-deterministic, reproducible QA pairs with no network
-access.
+**LLM coupling is a plain function.** mltk requires a
+`Callable[[str], str]`. If you can write
+`lambda p: model(p)`, you can use LLM mode with any
+backend -- including local models via Ollama, which aligns
+with mltk's benchmark standard of never requiring paid
+APIs.
 
-**LLM coupling** is the second differentiator. RAGAS
-requires subclassing `BaseRagasLLM` or wrapping a
-LangChain LLM. DeepEval requires subclassing
-`DeepEvalBaseLLM` with async methods. Giskard requires
-its own client interface. mltk requires a function.
-If you can write `lambda p: model(p)`, you can use
-mltk's LLM mode with any backend -- including local
-models via Ollama, which aligns with mltk's benchmark
-standard of never requiring paid APIs.
-
-**Out-of-scope questions** test a failure mode that the
-other generators ignore: what happens when the user asks
-something the knowledge base cannot answer? A RAG system
-should refuse or route, not hallucinate. mltk generates
-OOS questions in the base library. Giskard's Hub product
-generates them in the commercial tier; the OSS library
-treatment is weaker.
+**Out-of-scope questions** test what happens when the user
+asks something the knowledge base cannot answer. A RAG
+system should refuse or route, not hallucinate. mltk
+generates OOS questions in the base library.
 
 **pytest-native output** means the `list[QAPair]` returned
 by `generate_from_text` can be used directly in a pytest
@@ -942,9 +904,7 @@ conversion, no additional dependencies.
 stable/getstarted/rag_testset_generation/). DeepEval
 Synthesizer (deepeval.com/docs/synthesizer-introduction).
 Giskard RAGET (docs.giskard.ai/en/latest/open_source/
-testset_generation/). Competitor analysis in
-`docs/research/synthetic-data-gen-research.md`,
-Section 1.
+testset_generation/).
 
 ---
 
@@ -1111,6 +1071,6 @@ Generation Using LLMs** (blog, 2025):
 confident-ai.com/blog/the-definitive-guide-to-synthetic-
 data-generation-using-llms
 
-**Full competitor analysis and rejected alternatives:**
+**Full research notes and rejected alternatives:**
 `docs/research/synthetic-data-gen-research.md`,
 Sections 1–3 and Section 9.

@@ -38,22 +38,11 @@ assertion pinpoints the `draft_answer` LLM call as consuming 60 % of
 latency and 90 % of cost — actionable in a way that the trace aggregate
 never is.
 
-### mltk's differentiator
+### What mltk adds
 
-Every major observability platform (Phoenix, Langfuse, Datadog, Braintrust)
-has converged on span-granular evaluation as of 2026. What they all lack is
-**pytest-native span assertions** — tests that run in your CI pipeline,
-fail builds, and require no running observability server. mltk fills this
-gap with four composable assertions that work directly against the
-`SpanTrace` data model.
-
-| Platform | Span eval anchor | pytest-native? | Self-hosted? |
-|----------|-----------------|:--------------:|:------------:|
-| mltk | `Span` dataclass | YES | YES |
-| Arize Phoenix | `span_id` (SpanEvaluations) | NO | YES |
-| Langfuse | `observation_id` + `trace_id` | NO | YES |
-| Datadog LLM Obs | `span_id` via `export_span()` | NO | NO |
-| Braintrust | `span_id` + scope config | NO | NO |
+mltk provides **pytest-native span assertions** — tests that run in your CI
+pipeline, fail builds, and require no running observability server. Four
+composable assertions work directly against the `SpanTrace` data model.
 
 ---
 
@@ -852,28 +841,18 @@ def test_llm_output_quality(rag_trace: SpanTrace):
 
 ---
 
-## Competitor Comparison
+## Capabilities at a glance
 
-| Feature | mltk | Arize Phoenix | Langfuse | Datadog LLM Obs | Braintrust |
-|---------|:----:|:-------------:|:--------:|:---------------:|:----------:|
-| pytest-native assertions | YES | NO | NO | NO | NO |
-| No server required | YES | Optional | Optional | NO (SaaS) | NO (SaaS) |
-| Span kind filtering | YES | YES | YES | YES | YES |
-| Per-span judge scoring | YES | YES | YES | YES | YES |
-| Latency gates in CI | YES | NO | NO | NO | NO |
-| Cost gates in CI | YES | NO | NO | NO | NO |
-| Structural (sequence) validation | YES | NO | NO | NO | NO |
-| Tree navigation API | YES | NO | NO | NO | NO |
-| Open source / self-hosted | YES | YES | YES | NO | NO |
-| OpenInference span kinds | YES | YES | partial | NO | partial |
-| Phoenix adapter | YES | — | N/A | N/A | N/A |
-| Langfuse adapter | YES | N/A | — | N/A | N/A |
+- pytest-native span assertions that need no running server
+- Span-kind filtering (OpenInference span kinds) and tree navigation
+- Per-span judge scoring
+- Latency and cost gates in CI
+- Structural (sequence) validation
+- Phoenix and Langfuse adapters
 
-**Key differentiation:** mltk is the only library that provides span-level
-assertions as first-class pytest constructs. All other platforms require a
-running service, an async evaluation pipeline, or a SaaS account. mltk
-span assertions run in 0 ms with zero infrastructure, making them suitable
-for unit-test-speed CI gates.
+Span assertions run in-process against the `SpanTrace` data model, with no
+service, evaluation pipeline, or SaaS account involved, so they fit
+unit-test CI gates.
 
 ---
 

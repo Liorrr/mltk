@@ -58,8 +58,7 @@ complementary mechanisms:
 ### What mltk adds
 
 This architecture synthesizes patterns from HuggingFace Datasets,
-lm-eval-harness, and DVC — adapted into three properties no existing
-evaluation tool provides simultaneously:
+lm-eval-harness, and DVC — adapted around three properties:
 
 - **pytest-native** — `assert_dataset_quality()` integrates directly with
   pytest, CI gates, and `MltkSuite`. No separate tooling required.
@@ -1075,49 +1074,31 @@ print(f"Dataset:  {loaded.name}@{loaded.version} "
 
 ---
 
-## Competitor Comparison
+## Design choices
 
-mltk's dataset registry is inspired by and compared against the major
-versioning tools in the field:
+The dataset registry borrows ideas from DVC, Hugging Face Datasets,
+lm-eval-harness and MLflow (see [Research Citations](#research-citations))
+and adds:
 
-| Feature | DVC | HF Datasets | lm-eval-harness | MLflow | **mltk** |
-|---------|-----|-------------|----------------|--------|--------|
-| Semantic versioning | Via Git tags | `revision=` (Git tags) | No (YAML-per-task) | No | **Yes (semver)** |
-| Content fingerprint | MD5 per file | SHA-256 (auto on push) | No | Digest per run | **Yes (SHA-256)** |
-| Dataset card / metadata | README.md (optional) | Mandatory YAML | Task YAML (partial) | No | **Yes (DatasetCard)** |
-| Structural diff | No built-in | No built-in | No | No | **Yes (DatasetDiff)** |
-| Quality gates | No | No | No | No | **Yes (assert_dataset_quality)** |
-| Pytest-native | No | No | No | No | **Yes** |
-| Zero external dependencies | No (DVC CLI + remote) | No (HF Hub) | No (HF Hub) | No (MLflow server) | **Yes** |
-| Cloud account required | Optional (for remotes) | Optional | No | Optional | **No** |
-| Per-category coverage check | No | No | No | No | **Yes** |
-| Duplicate detection | No | No | No | No | **Yes** |
-
-### What mltk uniquely adds
-
-**Structural diff with suggested version bump** — No evaluation framework
-provides a `DatasetDiff` that computes which samples were added and
-removed and suggests the appropriate semver bump based on those changes.
-DVC tracks file-level hashes but does not understand evaluation dataset
-semantics (categories, targets, duplicates).
+**Structural diff with a suggested version bump** — `DatasetDiff` computes
+which samples were added and removed between two stored versions and
+suggests the matching semver bump.
 
 **Quality gates as assertions** — `assert_dataset_quality` raises
 `MltkAssertionError` and participates in `MltkSuite` — the same contract
 as `assert_no_drift`, `assert_latency`, and `assert_metric`. Dataset
-quality becomes a first-class citizen of the ML test suite, not a
-separate pre-processing script.
+quality becomes part of the ML test suite, not a separate pre-processing
+script.
 
-**Eval-lifecycle integration** — Other tools version data in isolation.
-mltk's `EvalDataset.samples` is directly compatible with `EvalTask` and
-the solver/scorer pipeline in [eval-pipeline.md](eval-pipeline.md).
-The registry is the data source for evaluations, not a separate system.
+**Eval-lifecycle integration** — `EvalDataset.samples` is directly
+compatible with `EvalTask` and the solver/scorer pipeline in
+[eval-pipeline.md](eval-pipeline.md). The registry is the data source for
+evaluations, not a separate system.
 
-**Zero dependencies** — DVC requires a CLI install, remote storage
-configuration, and `.dvc` file management. HuggingFace Datasets requires
-`datasets`, `huggingface-hub`, and internet access. mltk's registry uses
-only `json`, `hashlib`, and `pathlib` — it works in air-gapped
-environments, CI containers with no extra pip installs, and local
-notebooks.
+**Zero dependencies** — the registry uses only `json`, `hashlib`, and
+`pathlib`, so it works in air-gapped environments, CI containers with no
+extra pip installs, and local notebooks. It needs no CLI install, remote
+storage, or network access.
 
 ---
 

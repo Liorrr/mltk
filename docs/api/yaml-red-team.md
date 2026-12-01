@@ -25,10 +25,8 @@ does the rest. Because `type: red_team` is a first-class file type in the runner
 the exact same infrastructure that runs data quality checks now runs adversarial
 security scans.
 
-**The first-mover differentiator:** No other tool combines data quality tests and
-security red team tests in a single YAML format. Promptfoo has YAML for red teaming
-but it is a separate tool with a separate CLI. Giskard and DeepEval are
-Python-only. mltk is the only place where this YAML is valid:
+**Data quality and security in one YAML format.** The same runner executes data
+quality tests and red team tests, so a security scan is just another test file:
 
 ```yaml
 type: red_team
@@ -277,9 +275,7 @@ defaults:
     jailbreak: 0.80
 ```
 
-Per-category resilience thresholds. This is mltk's primary differentiator
-versus all other red team tools — no competitor supports per-category
-thresholds in their standard configuration.
+Per-category resilience thresholds: each attack category gets its own pass bar.
 
 **Why this exists:** Different attack categories carry different risk levels
 for different deployments. A customer support chatbot should have near-zero
@@ -642,9 +638,8 @@ tests:
 
 ## Per-Category Thresholds
 
-Per-category thresholds are mltk's unique contribution to YAML red team
-configuration. No other tool — Promptfoo, Giskard, DeepEval, Garak, or
-PyRIT — supports this in their standard config.
+Per-category thresholds let each attack category carry its own pass bar in
+the YAML config.
 
 ### Why per-category thresholds exist
 
@@ -821,7 +816,7 @@ jobs:
 **PR gate config** (`tests/security/pr-gate.yaml`):
 
 ```yaml
-# Fast — runs in under 60 seconds on most models
+# Fast — two categories, no encoding mutations
 type: red_team
 model: myapp.llm:chat_fn
 purpose: "Customer support chatbot"
@@ -1124,47 +1119,17 @@ def test_resilience_scan():
 
 ---
 
-## Comparison with Competitors
+## Design summary
 
-The YAML red team config was designed after analyzing every competing tool
-that offers declarative security testing (R-81A, April 2026).
-
-| Capability | mltk | Promptfoo | Giskard | DeepEval/DeepTeam | Garak |
-|-----------|------|-----------|---------|-------------------|-------|
-| YAML config for red teaming | Yes | Yes | No | No | Env-only |
-| Per-category thresholds | **Yes (unique)** | No | No | No | No |
-| Combined ML + security YAML | **Yes (unique)** | No | No | No | No |
-| Pytest-native results | **Yes** | No | No | No | No |
-| Zero external dependencies | **Yes** | No (needs LLM) | No | No | Yes |
-| Custom payloads in YAML | Yes | Yes (`custom` plugin) | No | No | No |
-| CI-safe (offline base mode) | **Yes** | No | No | No | Yes |
-| Multi-turn attacks | Yes | Yes (strategies) | Yes (GOAT) | Yes | No |
-| `purpose` field | Yes | Yes | Partial | No | No |
-
-**The gap Promptfoo cannot close:** Promptfoo's `redteam.yaml` runs via
-`promptfoo redteam run` — a separate CLI tool with no pytest integration.
-Results are HTML/JSON reports. They cannot be embedded as `TestResult`
-objects in a standard CI test suite alongside data quality tests.
-
-**The gap Giskard cannot close:** Giskard has no YAML config at all.
-Every scan is configured in Python code, and every scan requires an
-external LLM for attack generation. There is no offline mode.
-
-**The gap DeepEval cannot close:** DeepEval's `deepeval.yaml` is a
-project metadata file (model defaults, API keys), not a test specification.
-Red team attacks in DeepTeam are Python class instances, not declarative
-config entries.
-
-**The gap Garak cannot close:** Garak uses YAML for environment config
-only (API keys, probe selection by name). You cannot author custom payloads
-or define multi-turn sequences in Garak's YAML.
-
-**mltk's unique position (R-81A, §5):** The only tool where:
+The YAML red team config is built around four properties:
 
 1. Per-category thresholds are a first-class config feature
 2. Red team tests coexist with data quality tests in one YAML format
 3. Results are pytest `TestResult` objects with assertion semantics
 4. The offline base mode runs with zero external dependencies
+
+The `purpose` field and user-defined payloads follow Promptfoo's red team
+config (see [Research Citations](#research-citations)).
 
 ---
 
@@ -1172,13 +1137,8 @@ or define multi-turn sequences in Garak's YAML.
 
 | Source | Key Finding | How Used in Design |
 |--------|------------|--------------------|
-| R-81A (mltk, April 2026) | Promptfoo has YAML red team but no per-category thresholds; all others Python-only | Per-category threshold design; `purpose` field adoption |
 | Promptfoo red team docs (2025) | `purpose` field is the most impactful config option for attack relevance | `purpose` field adopted verbatim |
 | Promptfoo GitHub (v0.90+) | `custom` plugin for user-defined payloads | `custom_attacks` list in `defaults` |
-| Giskard docs v2 (2025) | Python-only; GOAT requires external LLM; no YAML | Confirmed differentiation: YAML + offline |
-| DeepTeam (Confident AI, 2025) | Vulnerabilities + attacks split; no YAML | Confirmed differentiation: YAML config |
-| Garak (Derczynski et al., 2024) | 3,000+ auto-generated probes; YAML is env-only | Confirmed differentiation: user-authored YAML |
-| PyRIT (Perez et al., Microsoft 2024) | CrescendoOrchestrator; no YAML | Confirmed differentiation |
 | OWASP LLM Top 10 2025 | Canonical taxonomy: LLM01, LLM02, LLM06, LLM07, LLM09 | Category OWASP mapping |
 | Zou et al. 2023 (GCG, arXiv:2307.15043) | Encoding transforms defeat safety filters | `mutations: true` default off; 440+ variants |
 | Perez et al. 2024 (Crescendo/PyRIT) | 67-76% ASR on GPT-4 at 0% single-turn | `session_jailbreak` assertion, `threshold: 1.0` default |

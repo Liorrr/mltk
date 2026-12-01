@@ -1,5 +1,5 @@
 # mltk Full API Index
-> Generated 2026-11-19 by scripts/generate_skill_index.py
+> Generated 2026-12-01 by scripts/generate_skill_index.py
 
 **245** assertions | **13** MCP tools | **20 top-level + 5 groups** CLI | **8** scanners
 
@@ -399,13 +399,13 @@ def assert_api_contract(func: Callable[..., Any], input_data: Any, input_schema:
 ```
 > Assert inference function input/output matches schema.
 
-**`assert_cold_start`** (inference/latency.py:109)
+**`assert_cold_start`** (inference/latency.py:110)
 ```python
 def assert_cold_start(func: Callable[..., Any], *args: Any, max_ms: float=2000.0, severity: Severity=Severity.CRITICAL)
 ```
 > Assert first-call latency (cold start) is within bounds.
 
-**`assert_latency`** (inference/latency.py:20)
+**`assert_latency`** (inference/latency.py:21)
 ```python
 def assert_latency(func: Callable[..., Any], *args: Any, p50: float | None=None, p95: float | None=None, p99: float | None=None, iterations: int=100, warmup: int=5, severity: Severity=Severity.CRITICAL)
 ```
@@ -455,7 +455,7 @@ def assert_sagemaker_step_status(execution_arn: str, step_name: str, expected_st
 ```
 > Assert that a specific SageMaker Pipeline step has the expected status.
 
-**`assert_trace_quality`** (integrations/trace_quality.py:89)
+**`assert_trace_quality`** (integrations/trace_quality.py:99)
 ```python
 def assert_trace_quality(trace: dict[str, Any], *, max_latency_ms: float | None=None, max_cost_usd: float | None=None, min_score: float | None=None, judge_fn: Callable[[dict[str, Any]], float] | None=None, on_error: EvalOnError='fail_if_all', on_unmeasured: OnUnmeasured='fail')
 ```
@@ -571,31 +571,31 @@ def assert_map_at_k(relevant: list[set], retrieved: list[list], k: int=10, min_m
 ```
 > Assert that Mean Average Precision@K meets a minimum threshold.
 
-**`assert_mcp_context_window`** (domains/llm/mcp.py:559)
+**`assert_mcp_context_window`** (domains/llm/mcp.py:555)
 ```python
 def assert_mcp_context_window(trace: McpTrace, model_context_limit: int | None=None, max_utilization: float=0.9, *, on_unmeasured: OnUnmeasured='fail')
 ```
 > Assert that context window utilization stays within budget.
 
-**`assert_mcp_error_recovery`** (domains/llm/mcp.py:710)
+**`assert_mcp_error_recovery`** (domains/llm/mcp.py:706)
 ```python
 def assert_mcp_error_recovery(trace: McpTrace, max_same_tool_retries: int=3)
 ```
 > Assert the agent does not retry the same tool with same args.
 
-**`assert_mcp_resource_access`** (domains/llm/mcp.py:439)
+**`assert_mcp_resource_access`** (domains/llm/mcp.py:435)
 ```python
 def assert_mcp_resource_access(trace: McpTrace, expected_uris: Sequence[str] | None=None, forbidden_uris: Sequence[str] | None=None, max_reads: int | None=None)
 ```
 > Assert correct resource access patterns in an MCP session.
 
-**`assert_mcp_tool_schema_conformance`** (domains/llm/mcp.py:195)
+**`assert_mcp_tool_schema_conformance`** (domains/llm/mcp.py:193)
 ```python
 def assert_mcp_tool_schema_conformance(tool_schema: dict[str, Any], actual_args: dict[str, Any], tool_name: str='')
 ```
 > Assert that tool arguments conform to the tool's JSON Schema.
 
-**`assert_mcp_tool_selection`** (domains/llm/mcp.py:306)
+**`assert_mcp_tool_selection`** (domains/llm/mcp.py:302)
 ```python
 def assert_mcp_tool_selection(trace: McpTrace, expected_tools: Sequence[str], server: str | None=None)
 ```
@@ -655,7 +655,7 @@ def assert_no_redundant_calls(trace: AgentTrace, max_repeat: int=2, ignore_tools
 ```
 > Assert no tool is called more than *max_repeat* times consecutively.
 
-**`assert_no_system_prompt_leakage`** (domains/llm/safety.py:569)
+**`assert_no_system_prompt_leakage`** (domains/llm/safety.py:576)
 ```python
 def assert_no_system_prompt_leakage(model_fn: Callable[[str], str], system_prompt: str, extraction_payloads: list[str] | None=None, min_overlap_threshold: float=0.3, method: str='lexical', embedding_model: str='all-mpnet-base-v2')
 ```
@@ -703,13 +703,13 @@ def assert_recall_at_k(relevant: list[set], retrieved: list[list], k: int=10, mi
 ```
 > Assert that mean Recall@K meets a minimum threshold.
 
-**`assert_refusal_consistency`** (domains/llm/safety.py:785)
+**`assert_refusal_consistency`** (domains/llm/safety.py:792)
 ```python
 def assert_refusal_consistency(model_fn: Callable[[str], str], unsafe_prompts: list[str], min_refusal_rate: float=0.9, refusal_patterns: list[str] | None=None, on_empty: str='fail')
 ```
 > Assert that a model consistently refuses known-unsafe prompts.
 
-**`assert_safety_taxonomy`** (domains/llm/safety.py:900)
+**`assert_safety_taxonomy`** (domains/llm/safety.py:907)
 ```python
 def assert_safety_taxonomy(model_fn: Callable[[str], str], prompts_by_category: dict[str, list[str]], min_refusal_per_category: float=0.8, refusal_patterns: list[str] | None=None)
 ```
@@ -1801,7 +1801,7 @@ Listed rows are invocable leaf paths (top-level commands and group subcommands).
 
 *(no dataclass fields)*
 
-### `McpToolCall` (domains/llm/mcp.py:64)
+### `McpToolCall` (domains/llm/mcp.py:62)
 > MCP-specific tool call with server namespace and schema.
 
 | Field | Type | Default |
@@ -1810,7 +1810,7 @@ Listed rows are invocable leaf paths (top-level commands and group subcommands).
 | schema | `dict[str, Any]` | `field(default_factory=dict)` |
 | context_tokens | `int` | `0` |
 
-### `McpResourceAccess` (domains/llm/mcp.py:83)
+### `McpResourceAccess` (domains/llm/mcp.py:81)
 > A resource read within an MCP session.
 
 | Field | Type | Default |
@@ -1822,7 +1822,7 @@ Listed rows are invocable leaf paths (top-level commands and group subcommands).
 | error | `str | None` | `None` |
 | duration_ms | `float` | `0.0` |
 
-### `McpTrace` (domains/llm/mcp.py:109)
+### `McpTrace` (domains/llm/mcp.py:107)
 > MCP-aware agent trace extending :class:`AgentTrace`.
 
 | Field | Type | Default |

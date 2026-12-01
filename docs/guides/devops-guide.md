@@ -1569,7 +1569,7 @@ idx_api_keys_hash  → api_keys(key_hash)        — API key verification
 
 **Singleton Connection** — A single `sqlite3.Connection` with `check_same_thread=False` is reused across all requests, avoiding per-request connection overhead. Call `storage.close()` for clean shutdown.
 
-**Batch Inserts** — `save_run()` uses `executemany()` for result rows, which is significantly faster than per-row `execute()` for large test suites.
+**Batch Inserts** — `save_run()` inserts a run's result rows with one `executemany()` call instead of one `execute()` call per row.
 
 **Webhook URL Validation** — URLs are validated at registration time (`POST /api/webhooks`). Private IPs, localhost, and non-HTTP schemes are rejected with HTTP 422 before being persisted. Redirect following is disabled in webhook dispatch to prevent SSRF bypass.
 
@@ -1859,7 +1859,7 @@ SyntaxError: future feature annotations is not defined
 [WARN] Rust extension not available — using pure-Python fallback
 ```
 
-This is not an error. mltk includes optional Rust-accelerated functions (KS test, PSI, cosine similarity, PII scanning) that are 10-100x faster. If the Rust extension is not available, pure-Python fallbacks are used automatically. Performance-critical deployments should ensure the binary wheel is installed:
+This is not an error. mltk includes optional Rust-accelerated functions (KS test, PSI, cosine similarity, PII scanning). If the Rust extension is not available, pure-Python fallbacks are used automatically. Performance-critical deployments should ensure the binary wheel is installed:
 
 ```bash
 pip install mlspec  # binary wheel includes Rust extension on supported platforms
