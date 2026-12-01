@@ -441,13 +441,18 @@ def _text_matches(text: str) -> list[tuple[int, int, str]]:
     for end_match in [*_SENTENCE_END.finditer(text), None]:
         end = end_match.start() if end_match else len(text)
         sentence = text[start:end]
-        counts = [match.start() for match in _COUNT_RE.finditer(sentence)]
+        counts = [match.span() for match in _COUNT_RE.finditer(sentence)]
         for name in _NAME_RE.finditer(sentence):
             # The count has to sit next to the name ("DeepEval has ~50 metrics",
             # "All 7 DeepEval metrics"), not anywhere in a long list sentence.
-            if any(name.start() - _COUNT_BEFORE <= at <= name.end() + _COUNT_AFTER
-                   for at in counts):
-                found.append((start + name.start(), start + name.end(), COUNT))
+            near = [(at, to) for at, to in counts
+                    if name.start() - _COUNT_BEFORE <= at <= name.end() + _COUNT_AFTER]
+            if near:
+                # The match spans the name and its count, so a marker on the
+                # number ("DeepEval has <marker>~50</marker> metrics") can back it.
+                at, to = near[0]
+                found.append((start + min(name.start(), at), start + max(name.end(), to),
+                              COUNT))
                 break
         start = end_match.end() if end_match else len(text)
     return found

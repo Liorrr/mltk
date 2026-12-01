@@ -487,6 +487,26 @@ class TestTestCountFailsClosed:
         with pytest.raises(bump.CollectionCountError, match="collection errors"):
             bump.get_test_count()
 
+    @pytest.mark.parametrize("output", [
+        "ERROR tests/test_x.py\n100 tests collected in 1s\n",
+        "!!! Interrupted: 1 error during collection !!!\n100 tests collected in 1s\n",
+        "!!! Interrupted: 2 errors during collection !!!\n100 tests collected in 1s\n",
+    ])
+    def test_collection_error_on_another_line_raises(self, output: str,
+                                                     monkeypatch: object) -> None:
+        self._collect(monkeypatch, output)
+        with pytest.raises(bump.CollectionCountError, match="collection errors"):
+            bump.get_test_count()
+
+    def test_test_ids_that_mention_errors_are_not_collection_errors(
+        self, monkeypatch: object
+    ) -> None:
+        """Mirror: node ids such as ``test_collection_error_raises`` are just names."""
+        self._collect(monkeypatch, "tests/test_a.py::test_collection_error_raises\n"
+                                   "tests/test_a.py::test_error_during_parse\n"
+                                   "2 tests collected in 0.1s\n")
+        assert bump.get_test_count() == 2
+
     def test_no_count_line_raises(self, monkeypatch: object) -> None:
         self._collect(monkeypatch, stderr="No module named pytest\n")
         with pytest.raises(bump.CollectionCountError, match="no collected-test count"):
@@ -601,6 +621,17 @@ class TestClaimMarkersInRefreshAndVerify:
         self._repo(tmp_path, monkeypatch, "0.17.0")
         assert cmd_verify() == 1
         assert "CLAIM: docs/a.md:1: claim 'v' reads '0.17.0'" in capsys.readouterr().out
+
+    def test_broken_marker_stops_refresh_before_count_writes(self, tmp_path: Path,
+                                                             monkeypatch: object) -> None:
+        doc = self._repo(tmp_path, monkeypatch, "0.17.0")
+        doc.write_text("Run of <!-- claim:missing -->x<!-- /claim -->.\n", encoding="utf-8")
+        stale = tmp_path / "counts.md"
+        stale.write_text("We have 224 assertions.\n", encoding="utf-8")
+        monkeypatch.setattr(bump, "COUNT_TARGETS", ["counts.md"])
+        with pytest.raises(bump.claims.ClaimsError):
+            cmd_refresh(counts=_make_counts())
+        assert stale.read_text(encoding="utf-8") == "We have 224 assertions.\n"
 
     def test_refresh_exits_nonzero_on_a_broken_marker(self, tmp_path: Path,
                                                       monkeypatch: object,

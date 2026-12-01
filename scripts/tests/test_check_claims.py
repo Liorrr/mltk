@@ -882,6 +882,22 @@ def test_links_and_checked_dates_no_longer_back_a_claim(evidence, tmp_path):
         (1, COMPETITIVE)}
 
 
+@pytest.mark.parametrize(("text", "passes"), [
+    ("DeepEval has <!-- claim:fifty -->~50<!-- /claim --> metrics.\n", True),
+    ("All <!-- claim:fifty -->~50<!-- /claim --> DeepEval metrics run offline.\n", True),
+    ("DeepEval has ~50 metrics.\n", False),  # mirror: the bare count still fails
+    ("DeepEval has ~50 metrics (<!-- claim:fifty -->~50<!-- /claim -->).\n", False),
+])
+def test_competitor_count_is_backed_by_a_marker_on_its_number(text, passes, tmp_path):
+    make_registry(tmp_path, REGISTRY + ('\n[claim.fifty]\nkind = "dated_source"\n'
+                                        'url = "https://example.com/deepeval"\n'
+                                        'checked = 2026-11-30\nvalue = "~50"\n'))
+    findings = rules_by_line(scan(text, tmp_path))
+    assert (findings == set()) is passes, findings
+    if not passes:
+        assert findings == {(1, COUNT)}
+
+
 def test_competitive_claim_needs_a_dated_source_marker(tmp_path):
     make_registry(tmp_path)
     dated = "<!-- claim:only-tool -->No other tool ships these<!-- /claim -->.\n"

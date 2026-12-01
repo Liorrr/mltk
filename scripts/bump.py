@@ -132,6 +132,12 @@ class CollectionCountError(RuntimeError):
 
 
 _COLLECT_TIMEOUT = 300
+# Anywhere in the output, not only on the count line: "ERROR tests/x.py",
+# "Interrupted: 1 error during collection". Test ids ("tests/...::test_error")
+# never start a line with "ERROR " or contain "during collection".
+_COLLECTION_ERROR = re.compile(
+    r"^ERROR\b|\b(?i:errors?\s+during\s+collection)\b", re.MULTILINE
+)
 _COUNT_LINE = re.compile(r"(\d[\d,]*)\s+(?:tests?\s+collected|selected)")
 
 
@@ -167,6 +173,10 @@ def get_test_count() -> int:
         raise CollectionCountError(f"could not run pytest: {exc}") from exc
     output = ((result.stdout or "") + (result.stderr or "")).strip()
     tail = "\n".join(output.splitlines()[-5:]) or "(no output)"
+    if _COLLECTION_ERROR.search(output):
+        raise CollectionCountError(
+            f"pytest reported collection errors; the count would be partial:\n{tail}"
+        )
     for line in reversed(output.splitlines()):
         m = _COUNT_LINE.search(line)
         if m:
@@ -566,7 +576,13 @@ def _git_add(files: list[Path]) -> None:
 
 
 def cmd_refresh(dry_run: bool = False, counts: LiveCounts | None = None) -> list[Path]:
-    """Rewrite stale count docs. Returns list of modified file paths."""
+    """Rewrite stale count docs and claim markers. Returns the modified paths.
+
+    Raises ClaimsError or CollectionCountError before writing anything.
+    """
+    # Validate the claim markers first, so a broken one stops the refresh
+    # before any count target is written.
+    claims.refresh(REPO_ROOT, dry_run=True)
     if counts is None:
         counts = get_live_counts()
     modified: list[Path] = []
