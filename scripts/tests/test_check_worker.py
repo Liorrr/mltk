@@ -190,7 +190,7 @@ def test_blank_or_placeholder_report_field_fails(report, field):
 
 def test_unfilled_template_fails_on_every_field():
     problems = check_worker.check(["docs/index.md"], ["docs/**"], [], TEMPLATE)
-    assert len(problems) == 5, problems
+    assert len(problems) == 6, problems  # title + four fields + status
 
 
 @pytest.mark.parametrize("report", [
@@ -331,3 +331,15 @@ def test_indented_status_value_is_still_checked():
     report = REPORT.replace("**Status:** done", "  **Status:** partial", 1)
     problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
     assert problems == ["worker reported status 'partial'"]
+
+
+@pytest.mark.parametrize(("title", "ok"), [
+    ("<task name>", False),
+    ("<anything>", False),
+    ("scan fixes", True),
+    ("fix <Foo> parsing", True),
+])
+def test_report_title_must_not_be_a_placeholder(title, ok):
+    report = REPORT.replace("## Report: scan fixes", f"## Report: {title}")
+    problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
+    assert problems == ([] if ok else ["report title is a <placeholder>"])

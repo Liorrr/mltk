@@ -255,3 +255,12 @@ def test_cli_rejects_nan_wall_seconds(tmp_path, monkeypatch):
     assert ledger.main(["append", "--role", "reviewer", "--tool", "codex", "--pr", "1",
                         "--wall-seconds", "nan"]) == 1
     assert list(tmp_path.iterdir()) == []
+
+
+def test_catch_rate_skips_rows_with_unknown_confirmed_count():
+    """A null count is unknown; counting it as zero would lower the tool's rate."""
+    rows = [row(findings={"raised": 2, "confirmed": 2, "rejected": 0}),
+            row(findings={"raised": 3, "confirmed": None, "rejected": None}),
+            row(findings={"raised": 2, "confirmed": 1, "rejected": None})]
+    assert ledger.summarize(rows)["review_catch"]["codex"] == {
+        "raised": 4, "confirmed": 3, "rate": 0.75}

@@ -184,9 +184,11 @@ def summarize(rows: list[dict[str, Any]], since: str | None = None) -> dict[str,
     catch: dict[str, dict[str, int]] = defaultdict(lambda: {"raised": 0, "confirmed": 0})
     for row in runs:
         findings = row.get("findings") or {}
-        if row["role"] == "reviewer" and findings.get("raised") is not None:
+        # A null count is unknown, not zero: such rows stay out of the rate.
+        if (row["role"] == "reviewer" and findings.get("raised") is not None
+                and findings.get("confirmed") is not None):
             catch[row["tool"]]["raised"] += findings["raised"]
-            catch[row["tool"]]["confirmed"] += findings.get("confirmed") or 0
+            catch[row["tool"]]["confirmed"] += findings["confirmed"]
     dates = sorted(row["date"] for row in rows)
     return {
         "rows": len(rows),

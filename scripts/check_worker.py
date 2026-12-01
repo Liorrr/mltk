@@ -7,8 +7,13 @@ Fails when:
   * a changed ``src/mltk/<pkg>/`` file has no ``tests/test_<pkg>/`` run in
     ``--tests-ran`` (top-level ``src/mltk/<name>.py`` needs ``tests/test_<name>``,
     ``src/mltk/__<name>__.py`` needs ``tests/regression``; ``tests`` covers all);
-  * the worker report lacks the ``## Report:`` block from AGENTS.md, or its
-    status is not ``done``.
+  * the worker report's last ``## Report:`` block (the AGENTS.md format) is
+    missing, has a blank or ``<placeholder>`` title or field, repeats a field
+    label, or has a status other than a single ``done``.
+
+The report check is structural. It catches a missing, unfilled or ambiguous
+block, not a misleading one: a report written to look filled in passes, so the
+orchestrator still reads the report and reruns the tests itself.
 
 The working tree is compared with the base, so uncommitted worker edits count.
 Git-ignored files are not changes: they are never staged or committed, and every
@@ -126,8 +131,10 @@ def report_problems(text: str | None) -> list[str]:
     block = text[matches[-1].end():]
     labels = {field: re.search(label_regex(field), block, re.MULTILINE)
               for field in REPORT_FIELDS}
-    problems = [f"report block is missing **{field}:**"
-                for field, label in labels.items() if not label]
+    title = matches[-1].group(0)[len("## Report:"):].strip()
+    problems = (["report title is a <placeholder>"] if re.fullmatch(r"<[^>]*>", title) else [])
+    problems += [f"report block is missing **{field}:**"
+                 for field, label in labels.items() if not label]
     # Each field once: with two Status labels, which one counts is ambiguous. Any
     # occurrence counts, indented, in a list or mid-line, so the check fails closed.
     problems += [f"report block repeats **{field}:**" for field in REPORT_FIELDS
