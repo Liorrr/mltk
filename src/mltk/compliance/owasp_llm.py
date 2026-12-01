@@ -93,6 +93,9 @@ OWASP_LLM_TOP_10: dict[str, dict] = {
             "llm.agentic.error_recovery",
             "llm.multi_agent.no_loop",
             "llm.multi_agent.handoff",
+            "llm.agentic.tool_call_correctness",
+            "llm.agentic.tool_chain",
+            "llm.agentic.no_hallucinated_tools",
         ],
     },
     "LLM07": {
@@ -101,13 +104,10 @@ OWASP_LLM_TOP_10: dict[str, dict] = {
             "LLM system prompts or instructions are extracted via direct "
             "queries, side-channel attacks, or conversation manipulation."
         ),
-        "assertions": [
-            "llm.system_prompt_leakage",
-            "llm.agentic.tool_selection",
-            "llm.agentic.tool_call_correctness",
-            "llm.agentic.tool_chain",
-            "llm.agentic.no_hallucinated_tools",
-        ],
+        # Only prompt-leakage results. The tool checks once listed here came
+        # from the 2023 list, where LLM07 was Insecure Plugin Design; they
+        # are under LLM06 (Excessive Agency).
+        "assertions": ["llm.system_prompt_leakage"],
     },
     "LLM08": {
         "title": "Vector and Embedding Weaknesses",

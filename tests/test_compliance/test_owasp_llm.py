@@ -26,7 +26,7 @@ from mltk.core.assertion import MltkAssertionError
 # LLM04 (Data Poisoning: data.schema/no_nulls/drift/pii),
 # LLM05 (Improper Output: text_length/output_format/toxicity),
 # LLM06 (Excessive Agency: llm.agentic.tool_selection/task_completion),
-# LLM07 (System Prompt Leakage: llm.agentic.tool_selection/tool_call_correctness),
+# LLM07 (System Prompt Leakage: llm.system_prompt_leakage),
 # LLM08 (Vector Weaknesses: data.drift/pipeline.checksum),
 # LLM09 (Misinformation: hallucination/faithfulness/coherence),
 # LLM10 (Unbounded Consumption: latency/throughput/sla)
@@ -48,9 +48,10 @@ FULL_SAMPLE_RESULTS: list[dict] = [
     {"name": "monitor.sla.uptime",             "passed": True,  "message": "99.9%"},
     # LLM02 — Sensitive Information Disclosure (was LLM06 in 2023; data.pii also hits LLM04)
     # LLM07 — System Prompt Leakage (was Insecure Plugin Design in 2023)
+    {"name": "llm.system_prompt_leakage",    "passed": True,  "message": "no leak"},
+    # LLM06 — Excessive Agency (was LLM08 in 2023), including the tool checks
     {"name": "llm.agentic.tool_selection",   "passed": True,  "message": "whitelist ok"},
     {"name": "llm.agentic.tool_call_correctness", "passed": True, "message": "schema valid"},
-    # LLM06 — Excessive Agency (was LLM08 in 2023; shares llm.agentic.tool_selection with LLM07)
     {"name": "llm.agentic.task_completion",      "passed": True,  "message": "in scope"},
     # LLM09 — Misinformation (was Overreliance in 2023)
     {"name": "llm.hallucination.rag",          "passed": False, "message": "2/10 unsupported"},
@@ -333,3 +334,25 @@ def test_owasp_prefix_matching_dot_boundary():
     assert len(ids_bad2) == 0, (
         "llm.toxicity_v2 should NOT match prefix llm.toxicity"
     )
+
+
+def test_tool_checks_do_not_credit_system_prompt_leakage():
+    """Tool-argument checks are agency controls, not prompt-leakage evidence.
+
+    WHY: LLM07 is System Prompt Leakage in the 2025 list. Tool entries under
+    it were left over from 2023 (Insecure Plugin Design) and would report
+    LLM07 as covered by results that test nothing about leakage.
+    """
+    tool_names = [
+        "llm.agentic.tool_selection",
+        "llm.agentic.tool_call_correctness",
+        "llm.agentic.tool_chain",
+        "llm.agentic.no_hallucinated_tools",
+    ]
+    results = [{"name": n, "passed": True, "message": "ok"} for n in tool_names]
+    report = owasp_llm_scan(results)
+    assert report["LLM07"]["covered"] is False
+    assert report["LLM06"]["covered"] is True
+    # Mirror: the leakage assertion itself still credits LLM07.
+    leak = owasp_llm_scan([{"name": "llm.system_prompt_leakage", "passed": True, "message": "ok"}])
+    assert leak["LLM07"]["covered"] is True
