@@ -613,13 +613,15 @@ def scan_repo(root: Path, *, today: date | None = None) -> list[Finding]:
 
 HINT = """\
 How to pass:
-  speed             link a recorded run: https://github.com/Liorrr/mltk/blob/master/\
-benchmarks/results/<file>.json
-                    (the file must exist), or describe the mechanism without a number.
-  competitive,
-  comparison-table,
-  competitor-count  cite a source as [title](url) (checked YYYY-MM-DD) in the same
-                    paragraph, row or table caption, or state what mltk does instead.
+  Put the number between <!-- claim:<id> --> and <!-- /claim --> and add the
+  entry to claims.toml (kind "results" for a recorded run in benchmarks/results/,
+  kind "dated_source" for another project's documentation), then run
+  python scripts/bump.py refresh. Speed claims take either kind; competitive,
+  comparison-table and competitor-count claims need a dated_source. A link or a
+  "(checked YYYY-MM-DD)" note alone does not count.
+  Markers work in README.md, charts/mltk/README.md and docs/ only. In
+  CHANGELOG.md and Python files, describe the mechanism without the number.
+  See "Claims and Sources" in CONTRIBUTING.md.
 There is no exemption list; fix a false positive by narrowing the rule with a mirror test."""
 
 

@@ -214,7 +214,9 @@ Ranges round outward (the minimum down, the maximum up), so the printed range
 contains every measured value. To quote a newer run, point `[results]` in
 `claims.toml` at its file and run `refresh`. Markers do not work in
 `CHANGELOG.md` or in Python files; state the mechanism there without the
-number, or point to the docs page.
+number, or point to the docs page. To show the syntax in the docs, put it in a
+fenced code block or inline code, where it is plain text (an indented code
+block is not recognised as code).
 
 ## Release Process
 

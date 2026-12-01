@@ -791,6 +791,16 @@ def test_results_body_backs_numbers_but_not_words(tmp_path):
     assert scan(quoted, tmp_path) == []
 
 
+def test_failure_hint_describes_markers_not_links(tmp_path, capsys):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "bad.md").write_text("KS runs 50x faster.\n", encoding="utf-8")
+    assert check_claims.main(["--root", str(tmp_path), "docs/bad.md"]) == 1
+    out = capsys.readouterr().out
+    assert "<!-- claim:<id> -->" in out
+    assert "claims.toml" in out
+    assert "link a recorded run" not in out
+
+
 def test_main_says_why_when_the_registry_is_invalid(tmp_path, capsys):
     make_registry(tmp_path, REGISTRY + "\n[claim.ks-range.extra]\n")
     (tmp_path / "docs").mkdir()

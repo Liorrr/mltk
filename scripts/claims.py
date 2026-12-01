@@ -39,7 +39,9 @@ a minimum rounds down and a maximum up, so a stated range always contains
 every measured value.
 
 Markers: the opening and closing comments each sit on one line and do not
-nest. Inside fenced code blocks and inline code spans they are plain text. A
+nest. Inside fenced code blocks and inline code spans they are plain text.
+Indented (four-space) code blocks are not detected, because list continuation
+lines look the same; write example markers in a fenced block or inline code. A
 body may wrap across lines; it is compared with whitespace collapsed. Markers
 are honoured only in README.md, charts/mltk/README.md and docs/ (outside
 docs/research/), never in CHANGELOG.md or in Python files.
