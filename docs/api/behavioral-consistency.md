@@ -897,7 +897,11 @@ result = assert_output_stability(
 if not result.passed:
     print("Model is non-deterministic!")
     details = result.details
-    print(f"Stability: {details['avg_stability']:.2f}")
+    if details["avg_stability"] is None:
+        # No input had two valid outputs, so there is no score.
+        print("Unscored:", details["inputs_insufficient"])
+    else:
+        print(f"Stability: {details['avg_stability']:.2f}")
 ```
 
 ### Semantic equivalence with NLI

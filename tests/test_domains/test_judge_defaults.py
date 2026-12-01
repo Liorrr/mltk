@@ -708,6 +708,23 @@ class TestAssertWithJudgeEmptyText:
         assert result.details["score"] == 1.0
         assert result.details["method"] == "lexical"
 
+    def test_on_empty_pass_still_asks_the_judge(self) -> None:
+        """Mirror: with a judge, ``"pass"`` scores as before, it does not
+        short-circuit to 1.0."""
+        calls: list[tuple[str, str]] = []
+
+        def low_judge(a: str, b: str) -> float:
+            calls.append((a, b))
+            return 0.1
+
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_with_judge(
+                "faithfulness", "", "ref", judge_fn=low_judge, on_empty="pass",
+            )
+        assert calls == [("", "ref")]
+        assert exc.value.result.details["score"] == 0.1
+        assert exc.value.result.details["method"] == "llm"
+
     def test_on_empty_skip_passes_at_info(self) -> None:
         result = assert_with_judge(
             "faithfulness", "", "The reference text.", on_empty="skip",

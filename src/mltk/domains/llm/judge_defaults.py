@@ -197,10 +197,12 @@ def assert_with_judge(
             Currently only ``"lexical"`` is supported as built-in.
         min_score: Minimum score required to pass.
         on_empty: Policy for a *text_a* with no word tokens (empty,
-            whitespace, or only punctuation or emoji), checked before
-            any judge is called: ``"fail"`` (default), ``"skip"`` (pass
-            at INFO with ``skipped=True``) or ``"pass"`` (the behaviour
-            before 0.19.0: the lexical fallback scored an empty text 1.0).
+            whitespace, or only punctuation or emoji): ``"fail"``
+            (default) fails and ``"skip"`` passes at INFO with
+            ``skipped=True``, both before any judge is called.
+            ``"pass"`` keeps the behaviour before 0.19.0: the text is
+            scored as usual, by the judge if there is one, otherwise by
+            the lexical fallback, which scores an empty text 1.0.
 
     Returns:
         TestResult with score, method, and min_score in details.
@@ -213,15 +215,14 @@ def assert_with_judge(
         return unknown_on_empty_result(
             f"llm.judge_defaults.{assertion_name}", on_empty,
         )
-    if not _tokenize(text_a):
+    if on_empty != "pass" and not _tokenize(text_a):
+        # "pass" falls through to the scoring below, unchanged from
+        # before on_empty existed.
         return empty_input_result(
             name=f"llm.judge_defaults.{assertion_name}",
             reason="Empty text_a",
             on_empty=on_empty,
-            legacy_message=(
-                f"{assertion_name} (lexical): empty text_a scored 1.0"
-            ),
-            score=1.0, min_score=min_score, method="lexical",
+            legacy_message="",
         )
     error = None
     # Resolve which scoring approach to use
