@@ -60,7 +60,7 @@ class DriftScanner(Scanner):
 
         if "method" in overrides:
             method = overrides["method"]
-            if method not in _DEFAULT_THRESHOLDS:
+            if not isinstance(method, str) or method not in _DEFAULT_THRESHOLDS:
                 raise ValueError(
                     f"Unknown drift method {method!r} in "
                     f"ScanConfig.scanner_config['drift']. Valid "

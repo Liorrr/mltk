@@ -349,6 +349,12 @@ class TestOverrideValues:
             ScanEngine(cfg)
         assert "psi" in str(exc.value)
 
+    @pytest.mark.parametrize("bad", [[], {}, 1, None])
+    def test_non_string_drift_method_refused(self, bad: object) -> None:
+        cfg = ScanConfig(scanner_config={"drift": {"method": bad}})
+        with pytest.raises(ValueError, match="drift method"):
+            ScanEngine(cfg)
+
     @pytest.mark.parametrize("method", ["ks", "psi", "js", "wasserstein", "auto"])
     def test_known_drift_method_accepted(self, method: str) -> None:
         # Mirror: every method assert_no_drift supports still works.
