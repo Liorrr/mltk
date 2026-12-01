@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from mltk.core.assertion import MltkAssertionError
@@ -282,10 +283,36 @@ class TestOutputStability:
         assert result.details["method"] == "embedding"
         mock_embed.assert_called()
 
-    def test_model_exception_counted_as_instability(
+    def test_model_exception_is_not_an_output(
         self,
     ) -> None:
-        """Model exceptions count as different outputs."""
+        """A raising run is left out, not compared as an empty output.
+
+        Three valid identical answers plus three errors score 1.0 over the
+        three valid pairs; the errors are reported, never scored.
+        """
+        global _ERR_COUNT  # noqa: PLW0603
+        _ERR_COUNT = 0
+        result = assert_output_stability(
+            model_fn=error_model,
+            inputs=SINGLE_INPUT,
+            n_runs=6,
+            equivalence_method="token_f1",
+            min_stability=1.0,
+        )
+
+        assert result.passed is True
+        assert result.details["errored_runs_total"] == 3
+        assert result.details["inputs_all_errored"] == []
+        entry = result.details["per_input_stability"][0]
+        assert entry["errored_runs"] == 3
+        assert entry["valid_runs"] == 3
+        assert entry["valid_pairs"] == 3
+        assert entry["stability"] == 1.0
+        assert "3 run(s) raised" in result.message
+
+    def test_model_exception_fails_under_strict(self) -> None:
+        """Mirror: the same model fails when ``on_error='strict'``."""
         global _ERR_COUNT  # noqa: PLW0603
         _ERR_COUNT = 0
         with pytest.raises(MltkAssertionError) as exc:
@@ -295,13 +322,10 @@ class TestOutputStability:
                 n_runs=6,
                 equivalence_method="token_f1",
                 min_stability=1.0,
+                on_error="strict",
             )
-
-        result = exc.value.result
-        assert result.details["errored_runs_total"] == 3
-        assert result.details["inputs_all_errored"] == []
-        assert result.details["per_input_stability"][0]["errored_runs"] == 3
-        assert "3 run(s) raised" in result.message
+        assert "on_error='strict'" in exc.value.result.message
+        assert exc.value.result.details["errored_runs_total"] == 3
 
     def test_all_runs_raising_fails_and_reports_input(self) -> None:
         def dead_model(text: str) -> str:
@@ -571,3 +595,226 @@ class TestOutputStability:
             similarity_threshold=0.5,
         )
         assert result.passed is True
+
+
+# ===================================================================
+# Evidence rules: only returned values are compared
+# ===================================================================
+
+
+def _scripted(script: list[object]):
+    """Model that replays *script*; an Exception entry is raised."""
+    it = iter(script)
+
+    def model(text: str) -> str:
+        item = next(it)
+        if isinstance(item, Exception):
+            raise item
+        return str(item)
+
+    return model
+
+
+_ERR = RuntimeError("endpoint down")
+
+
+class TestStabilityEvidence:
+    """Errors are never outputs; every input needs two valid outputs."""
+
+    def test_one_valid_empty_output_plus_errors_fails(self) -> None:
+        """One real (empty) answer and four errors cannot pass, even at 0."""
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_output_stability(
+                _scripted(["", _ERR, _ERR, _ERR, _ERR]), ["q"], n_runs=5,
+                equivalence_method="label_match", min_stability=0.0,
+            )
+        details = exc.value.result.details
+        entry = details["per_input_stability"][0]
+        assert entry["stability"] is None
+        assert entry["valid_runs"] == 1
+        assert entry["valid_pairs"] == 0
+        assert "fewer than 2 valid outputs" in entry["reason"]
+        assert details["inputs_insufficient"] == ["q"]
+        assert details["avg_stability"] is None
+        assert "insufficient evidence" in exc.value.result.message
+
+    def test_genuine_empty_outputs_agree(self) -> None:
+        """Two real empty answers match; the errors add no pairs."""
+        result = assert_output_stability(
+            _scripted(["", _ERR, "", _ERR]), ["q"], n_runs=4,
+            equivalence_method="label_match", min_stability=1.0,
+        )
+        entry = result.details["per_input_stability"][0]
+        assert result.passed is True
+        assert entry["stability"] == 1.0
+        assert entry["valid_runs"] == 2
+        assert entry["valid_pairs"] == 1
+        assert entry["n_unique_outputs"] == 1
+
+    def test_errors_do_not_match_empty_outputs(self) -> None:
+        """An empty answer and a real answer disagree; errors do not dilute that.
+
+        Storing errors as "" would score 3 of 6 pairs (0.5) and pass at 0.4.
+        """
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_output_stability(
+                _scripted(["", _ERR, _ERR, "x"]), ["q"], n_runs=4,
+                equivalence_method="label_match", min_stability=0.4,
+            )
+        entry = exc.value.result.details["per_input_stability"][0]
+        assert entry["stability"] == 0.0
+        assert entry["valid_pairs"] == 1
+
+    def test_valid_pair_fraction_is_exact(self) -> None:
+        """a, a, b and one error: 1 of 3 valid pairs match."""
+        result = assert_output_stability(
+            _scripted(["a", "a", _ERR, "b"]), ["q"], n_runs=4,
+            equivalence_method="label_match", min_stability=0.3,
+        )
+        entry = result.details["per_input_stability"][0]
+        assert result.passed is True
+        assert entry["stability"] == pytest.approx(1 / 3, abs=1e-4)
+        assert entry["valid_pairs"] == 3
+        assert result.details["attempted_runs_total"] == 4
+        assert result.details["valid_runs_total"] == 3
+
+    def test_strict_rejects_a_single_error(self) -> None:
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_output_stability(
+                _scripted(["a", "a", _ERR, "a"]), ["q"], n_runs=4,
+                equivalence_method="label_match", min_stability=0.0,
+                on_error="strict",
+            )
+        assert "on_error='strict'" in exc.value.result.message
+
+    def test_strict_passes_without_errors(self) -> None:
+        result = assert_output_stability(
+            _scripted(["a", "a", "a"]), ["q"], n_runs=3,
+            equivalence_method="label_match", min_stability=1.0,
+            on_error="strict",
+        )
+        assert result.passed is True
+        assert result.details["on_error"] == "strict"
+
+    def test_one_insufficient_input_blocks_an_aggregate_pass(self) -> None:
+        """A stable input cannot carry an input with one valid output."""
+        flaky_calls = 0
+
+        def model(text: str) -> str:
+            nonlocal flaky_calls
+            if text == "flaky":
+                flaky_calls += 1
+                if flaky_calls > 1:
+                    raise RuntimeError("timeout")
+                return "once"
+            return "stable"
+
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_output_stability(
+                model, ["ok", "flaky"], n_runs=4,
+                equivalence_method="label_match", min_stability=0.0,
+            )
+        details = exc.value.result.details
+        assert details["inputs_insufficient"] == ["flaky"]
+        assert details["avg_stability"] == 1.0
+        assert details["n_inputs_scored"] == 1
+        flaky = details["per_input_stability"][1]
+        assert flaky["stability"] is None
+        assert flaky["valid_runs"] == 1
+
+    def test_all_errored_input_keeps_its_guard(self) -> None:
+        """The all-runs-raised message survives next to the new rule."""
+
+        def model(text: str) -> str:
+            if text == "dead":
+                raise RuntimeError("dead")
+            return "stable"
+
+        with pytest.raises(MltkAssertionError, match="all 3 runs raised") as exc:
+            assert_output_stability(
+                model, ["ok", "dead"], n_runs=3,
+                equivalence_method="label_match", min_stability=0.0,
+            )
+        details = exc.value.result.details
+        assert details["inputs_all_errored"] == ["dead"]
+        dead = details["per_input_stability"][1]
+        assert dead["stability"] is None
+        assert "all 3 runs raised" in dead["reason"]
+
+    @pytest.mark.parametrize("bad", ["resist", "zero", "", "Strict"])
+    def test_malformed_on_error_fails_before_any_call(self, bad: str) -> None:
+        calls: list[str] = []
+
+        def spy(text: str) -> str:
+            calls.append(text)
+            return "a"
+
+        with pytest.raises(MltkAssertionError, match="Unknown on_error"):
+            assert_output_stability(spy, ["q"], n_runs=3, on_error=bad)
+        assert calls == []
+
+    @pytest.mark.parametrize("bad", [-0.1, 1.01, float("nan")])
+    def test_malformed_min_stability_fails_before_any_call(
+        self, bad: float,
+    ) -> None:
+        calls: list[str] = []
+
+        def spy(text: str) -> str:
+            calls.append(text)
+            return "a"
+
+        with pytest.raises(MltkAssertionError, match="min_stability"):
+            assert_output_stability(spy, ["q"], n_runs=3, min_stability=bad)
+        assert calls == []
+
+    @pytest.mark.parametrize(
+        "value", [np.float32(0.9), np.float64(0.9), np.int64(1), 1, 0.5],
+    )
+    def test_numeric_min_stability_types_are_accepted(self, value) -> None:
+        """Mirror of the range check: NumPy scalars in range still work."""
+        result = assert_output_stability(
+            _scripted(["a", "a", "a"]), ["q"], n_runs=3,
+            equivalence_method="label_match", min_stability=value,
+        )
+        assert result.passed is True
+
+    @pytest.mark.parametrize("bad", ["0.9", None])
+    def test_non_numeric_min_stability_fails_before_any_call(self, bad) -> None:
+        calls: list[str] = []
+
+        def spy(text: str) -> str:
+            calls.append(text)
+            return "a"
+
+        with pytest.raises(MltkAssertionError, match="min_stability"):
+            assert_output_stability(spy, ["q"], n_runs=3, min_stability=bad)
+        assert calls == []
+
+    def test_all_success_contract_unchanged(self) -> None:
+        """No errors: the score, counts and pass rule are as before."""
+        result = assert_output_stability(
+            _scripted(["a", "a", "b"]), ["q"], n_runs=3,
+            equivalence_method="label_match", min_stability=0.3,
+        )
+        assert result.passed is True
+        assert result.details["avg_stability"] == pytest.approx(0.3333)
+        entry = result.details["per_input_stability"][0]
+        assert entry["n_runs"] == 3
+        assert entry["valid_runs"] == 3
+        assert entry["errored_runs"] == 0
+        assert "reason" not in entry
+
+    @patch("mltk.domains.llm._backends.embedding_cosine_pairs")
+    def test_embedding_compares_valid_outputs_only(
+        self, mock_embed: MagicMock,
+    ) -> None:
+        """The embedding backend never sees an error as text."""
+        mock_embed.return_value = [0.95]
+        result = assert_output_stability(
+            _scripted(["alpha", _ERR, "alpha", _ERR]), ["q"], n_runs=4,
+            equivalence_method="embedding", min_stability=0.5,
+        )
+        assert result.passed is True
+        texts_a, texts_b = mock_embed.call_args.args[:2]
+        assert texts_a == ["alpha"]
+        assert texts_b == ["alpha"]
