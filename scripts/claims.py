@@ -49,6 +49,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import string
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
@@ -258,6 +259,20 @@ def _validate(claim_id: str, entry: object, results: dict[str, str]) -> list[str
     if entry.get("results") not in results:
         errors.append(f"{where}: results must name an entry of [results] "
                       f"({', '.join(sorted(results)) or 'none defined'})")
+    if isinstance(entry.get("format"), str):
+        # Every number a results claim prints must come from the file, so the
+        # literal text of its format holds no digits ("~{value}ms", not "~50ms").
+        try:
+            parts = list(string.Formatter().parse(entry["format"]))
+        except ValueError as error:
+            errors.append(f"{where}: format is not a valid format string ({error})")
+        else:
+            if any(char.isdigit() for literal, *_ in parts for char in literal):
+                errors.append(f"{where}: the literal text of a results format may not "
+                              "contain digits; numbers must come from the results file")
+            if not any(name is not None for _, name, _, _ in parts):
+                errors.append(f"{where}: format must use at least one field "
+                              "({value}, {min}, {max}, {url} or {file})")
     has_path, has_rows = "path" in entry, "rows" in entry
     digits = entry.get("digits")
     if digits is not None and (not isinstance(digits, int) or isinstance(digits, bool)

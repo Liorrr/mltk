@@ -104,11 +104,14 @@ below; this section does not grant commit/push permission.
    never put internal notes, specs, plans, or workflow documentation
    there. Product documentation only.
 8. **No unbacked speed or comparison claims** in the README, `docs/`,
-   `src/` or `demo/`: no "Nx faster" without a linked
-   `benchmarks/results/*.json` run, and no "no other tool" or
-   competitor verdicts without a dated source. `python
+   `src/` or `demo/`. A speed number ("Nx faster", "took 2 to 3 times as
+   long") or a "no other tool"/competitor verdict passes only inside a
+   `<!-- claim:<id> -->...<!-- /claim -->` marker bound to an entry in
+   `claims.toml` (a recorded `benchmarks/results/*.json` run, or a dated
+   source); a link alone does not count. In `src/`, `demo/` and
+   `CHANGELOG.md` such a claim always fails. `python
    scripts/check_claims.py` enforces it in CI; describe what mltk does
-   instead.
+   instead, and see "Claims and Sources" in `CONTRIBUTING.md`.
 
 ## Worker Report (required)
 

@@ -77,15 +77,19 @@ _NOUN = (r"(?:tools?|toolkits?|frameworks?|librar(?:y|ies)|providers?|generators
 _UNITS = r"(?:µs|us|ms|milliseconds?|s|secs?|seconds?)"
 _TIME_UNITS = r"(?:µs|us|ms|milliseconds?|s|secs?|seconds?|min|mins|minutes?|h|hrs?|hours?)"
 _RANGE = r"(?:\s*(?:[-–]|to)\s*\d+(?:\.\d+)?)?"  # "2.9 to 8.0", "2-3"
+_SERIES = (  # "2.9", "2.9 to 8.0", "4.1 to 8.1 and 4.8 to 5.7", "2, 3 or 4"
+    rf"\d+(?:\.\d+)?{_RANGE}(?:(?:\s*,\s*|(?:\s*,)?\s+(?:and|or)\s+)\d+(?:\.\d+)?{_RANGE})*"
+)
 
 _SPEED_RULES = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?<![\w.])\d+(?:\.\d+)?\s*(?:[-–]\s*\d+(?:\.\d+)?\s*)?[x×]\s*"
     r"(?:faster|quicker|slower|speed-?ups?)\b",
-    # A range is part of the claim, so both of its numbers must be bound.
-    rf"\b\d+(?:\.\d+)?{_RANGE}\s+times\s+(?:faster|quicker|slower)\b",
+    # A range, or a series of them ("4.1 to 8.1 and 4.8 to 5.7 times as long"), is
+    # part of the claim, so every one of its numbers must be bound.
+    rf"\b{_SERIES}\s+times\s+(?:faster|quicker|slower)\b",
     # A measured ratio: "took 2.9 to 8.0 times as long as Rust". "Repeat 200 times"
     # and "appears 5 times in a row" are counts, not timings.
-    rf"\b\d+(?:\.\d+)?{_RANGE}\s+times\s+as\s+(?:long|fast|quick|slow)\b",
+    rf"\b{_SERIES}\s+times\s+as\s+(?:long|fast|quick|slow)\b",
     r"\b(?:less|more)\s+time\s+than\b",
     r"\bspeed-?ups?\s+of\s+(?:up\s+to\s+)?~?\d",
     r"\b(?:faster|quicker|slower)\s+than\b",
@@ -319,9 +323,15 @@ def _accepted(rule: str) -> set[str]:
 
 
 def _covered(rule: str, text: str, kinds: list[str], start: int, end: int) -> bool:
-    """A match passes when it lies wholly in bound bodies, or all its numbers do."""
+    """A match passes when all its numbers lie in bound bodies, or (for a dated
+    source, whose value is quoted text) when the whole phrase does.
+
+    A results body backs numbers only: its words come from claims.toml, not
+    from the results file.
+    """
     accepted = _accepted(rule)
-    if end > start and all(kind in accepted for kind in kinds[start:end]):
+    if end > start and all(kind == claims.DATED and kind in accepted
+                           for kind in kinds[start:end]):
         return True
     numbers = list(_NUMBER.finditer(text, start, end))
     return bool(numbers) and all(
@@ -582,7 +592,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check_claims: cannot list the tracked files under {root} ({error}). "
               "Run it in a git checkout, or pass the files to check.")
         return 2
-    findings = [finding for path in paths for finding in scan_file(root, path)]
+    try:
+        claims.load(root)
+    except claims.ClaimsError as error:
+        # Every marker then binds nothing; say why before the findings it causes.
+        print("check_claims: claims.toml is invalid, so no claim marker counts:")
+        for message in error.errors:
+            print(f"  {message}")
+    bound = claims.bound(root)
+    findings = [finding for path in paths for finding in scan_file(root, path, bound=bound)]
     for finding in findings:
         print(finding)
     if findings:

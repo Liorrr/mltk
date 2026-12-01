@@ -334,6 +334,12 @@ def test_path_renders_strings_ints_and_rounds_floats_to_nearest(tmp_path):
         "[run](https://github.com/Liorrr/mltk/blob/master/benchmarks/results/run.json)")
 
 
+def test_results_format_with_fields_and_digit_free_text_is_valid(tmp_path):
+    """Mirror of the literal-digit rule: the number comes from a field."""
+    add(tmp_path, path="count", format="~{value}ms ({file:.10})")
+    assert render(tmp_path, "x") == "~7ms (benchmarks)"
+
+
 def test_float_path_without_digits_fails(tmp_path):
     add(tmp_path, path="ratio")
     with pytest.raises(claims.ClaimsError, match="is a float; set digits"):
@@ -405,8 +411,8 @@ def test_selector_over_something_that_is_not_rows_fails(tmp_path):
 @pytest.mark.parametrize(("fmt", "message"), [
     ("{nope}", "cannot be filled"),
     ("{value:.2f}", "cannot be filled"),  # value is already a string
-    ("a | b", "without '|'"),
-    ("  ", "non-empty"),
+    ("{value} | b", "without '|'"),
+    ("  {value:.0}", "non-empty"),
 ])
 def test_bad_format_fails(fmt, message, tmp_path):
     add(tmp_path, path="mltk.version", format=fmt)
@@ -433,6 +439,16 @@ def test_bad_format_fails(fmt, message, tmp_path):
      "rows needs digits"),
     ({"kind": "results", "results": "run", "path": "a", "digits": 9}, "digits must be"),
     ({"kind": "results", "results": "run"}, "format is required"),
+    # A results claim prints only numbers from the file: no literal digits, and
+    # a format that uses no field at all is a hand-written claim.
+    ({"kind": "results", "results": "run", "path": "a", "format": "~50ms"},
+     "may not contain digits"),
+    ({"kind": "results", "results": "run", "rows": "rows", "field": "ratio", "agg": "max",
+      "digits": 1, "format": "{value} (was 5.8)"}, "may not contain digits"),
+    ({"kind": "results", "results": "run", "path": "a", "format": "blazing fast"},
+     "at least one field"),
+    ({"kind": "results", "results": "run", "path": "a", "format": "{value"},
+     "not a valid format string"),
     ({"kind": "dated_source", "url": "http://example.com", "checked": TODAY, "value": "v"},
      "url must be an https:// URL"),
     ({"kind": "dated_source", "url": "https://example.com", "checked": "2026-12-01",

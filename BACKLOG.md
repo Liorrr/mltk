@@ -119,7 +119,7 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 
 ---
 
-## DONE (S0-S92: 230 assertions, 4247+ tests, 38 Rust tests) — v0.12.4
+## DONE (S0-S92: 245 assertions, 7037+ tests, 38 Rust tests) — v0.12.4
 
 ### Phase A: Core Library (S0-S10) -- v0.1.0
 - [x] S0: Project skeleton, pyproject.toml, Cargo.toml, CI/CD

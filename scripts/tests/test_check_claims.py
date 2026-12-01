@@ -765,6 +765,42 @@ def test_every_number_of_a_range_must_be_bound(tmp_path):
     assert scan(whole, tmp_path) == []
 
 
+def test_every_range_in_a_series_must_be_bound(tmp_path):
+    """data-drift.md: "on Python lists, 4.1 to 8.1 and 4.8 to 5.7 times as long"."""
+    make_registry(tmp_path)
+    first_unbound = ("On lists, 2.4 to 5.9 and <!-- claim:ks-range -->2.4 to 5.9<!-- /claim --> "
+                     "times as long.\n")
+    assert rules_by_line(scan(first_unbound, tmp_path)) == {(1, SPEED)}
+    both = ("On lists, <!-- claim:ks-range -->2.4 to 5.9<!-- /claim --> and "
+            "<!-- claim:ks-range -->2.4 to 5.9<!-- /claim --> times as long.\n")
+    assert scan(both, tmp_path) == []
+    assert scan("Repeat it 2, 3 or 4 times and compare.\n", tmp_path) == []
+
+
+def test_results_body_backs_numbers_but_not_words(tmp_path):
+    """A results entry's words come from claims.toml, so they back nothing."""
+    registry = REGISTRY + ('\n[claim.fast-words]\nkind = "results"\nresults = "run"\n'
+                           'path = "timing_ms"\nformat = "blazing fast in {value}"\n'
+                           '\n[claim.fast-quote]\nkind = "dated_source"\n'
+                           'url = "https://example.com/docs"\nchecked = 2026-11-30\n'
+                           'value = "blazing fast"\n')
+    make_registry(tmp_path, registry)
+    words = "It is <!-- claim:fast-words -->blazing fast in 50<!-- /claim -->.\n"
+    assert rules_by_line(scan(words, tmp_path)) == {(1, SPEED)}
+    quoted = "Its docs call it <!-- claim:fast-quote -->blazing fast<!-- /claim -->.\n"
+    assert scan(quoted, tmp_path) == []
+
+
+def test_main_says_why_when_the_registry_is_invalid(tmp_path, capsys):
+    make_registry(tmp_path, REGISTRY + "\n[claim.ks-range.extra]\n")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_text(KS, encoding="utf-8")
+    assert check_claims.main(["--root", str(tmp_path), "docs/a.md"]) == 1
+    out = capsys.readouterr().out
+    assert "claims.toml is invalid" in out
+    assert "claim 'ks-range': unknown key 'extra'" in out
+
+
 def test_marker_body_may_wrap_across_lines(tmp_path):
     make_registry(tmp_path)
     text = "The fallback took <!-- claim:ks-range -->2.4 to\n5.9<!-- /claim --> times as long.\n"
@@ -1012,6 +1048,26 @@ def test_measured_ratio_with_results_link_now_fails(path, template, tmp_path):
 
 
 _DELIMITER = re.compile(r"<!--\s*/?claim[^>]*-->")
+
+
+def _ratio_markers():
+    for path in ("README.md", "docs/api/data-drift.md", "docs/guides/devops-guide.md"):
+        text = (check_claims.ROOT / path).read_text(encoding="utf-8")
+        for marker in check_claims.claims.parse(text)[0]:
+            if marker.id.startswith(("drift-", "pii-")):
+                yield path, marker.id
+
+
+@pytest.mark.parametrize(("path", "claim_id"), list(_ratio_markers()))
+def test_each_ratio_marker_on_the_real_pages_is_load_bearing(path, claim_id):
+    """Unbinding any single ratio (e.g. the first range of a series) is a finding."""
+    text = (check_claims.ROOT / path).read_text(encoding="utf-8")
+    opening = f"<!-- claim:{claim_id} -->"
+    start = text.index(opening)
+    end = text.index("<!-- /claim -->", start)
+    unbound = text[:start] + text[start + len(opening):end] + text[end + len("<!-- /claim -->"):]
+    findings = check_claims.scan_text(unbound, path, check_claims.ROOT)
+    assert {finding.rule for finding in findings} == {SPEED}, claim_id
 
 
 @pytest.mark.parametrize("path", [
