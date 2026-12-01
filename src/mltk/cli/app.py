@@ -266,12 +266,19 @@ def test_data_quality():
             print(f"Test definition file not found: {yaml_path}")  # noqa: T201
             raise typer.Exit(1)
 
+        import yaml as _yaml
+
         try:
             suite = load_test_suite(str(p))
-        except (ValueError, KeyError) as exc:
+        except (ValueError, KeyError, _yaml.YAMLError) as exc:
             # The loader refuses unknown keys and invalid values; an
-            # unset env:VAR reference raises KeyError.
-            message = exc.args[0] if exc.args else str(exc)
+            # unset env:VAR reference raises KeyError, and a file that is
+            # not valid YAML raises YAMLError.
+            message = (
+                exc.args[0]
+                if isinstance(exc, KeyError) and exc.args
+                else str(exc)
+            )
             print(f"Invalid test suite: {message}")  # noqa: T201
             raise typer.Exit(1) from exc
         results = run_test_suite(suite)

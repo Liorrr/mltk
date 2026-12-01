@@ -497,19 +497,12 @@ def _parse_red_team_defaults(
                     f"Valid categories: {valid}: {file_path}"
                 )
             try:
-                cat_val = float(cat_thresh)
-            except (TypeError, ValueError) as exc:
+                cat_val = coerce_threshold(cat_thresh)
+            except ValueError as exc:
                 raise ValueError(
                     f"defaults.category_thresholds['{cat_name_str}']"
-                    f" must be a number, got "
-                    f"{type(cat_thresh).__name__}: {file_path}"
+                    f" {exc}: {file_path}"
                 ) from exc
-            if not 0.0 <= cat_val <= 1.0:
-                raise ValueError(
-                    f"defaults.category_thresholds"
-                    f"['{cat_name_str}'] must be between "
-                    f"0.0 and 1.0, got {cat_val}: {file_path}"
-                )
             defaults.category_thresholds[cat_name_str] = cat_val
 
     # --- mutations ---

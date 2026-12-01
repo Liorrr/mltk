@@ -73,3 +73,13 @@ def test_unset_env_reference_is_one_line_error(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "Traceback" not in output
     assert "MLTK_TEST_SURELY_UNSET_VAR" in output
+
+
+def test_invalid_yaml_is_one_line_error(tmp_path: Path) -> None:
+    suite = tmp_path / "suite.yaml"
+    suite.write_text("tests: [\n", encoding="utf-8")
+    result = _run_test_command(suite)
+    output = result.stdout + result.stderr
+    assert result.returncode == 1
+    assert "Traceback" not in output
+    assert "Invalid test suite" in output

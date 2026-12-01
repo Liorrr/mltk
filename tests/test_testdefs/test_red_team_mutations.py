@@ -721,3 +721,24 @@ class TestMoreRefusals:
         # Mirror: a valid plugin threshold still reaches the plugin.
         assert good.passed
         assert seen == [0.3]
+
+
+class TestCategoryThresholdsLoad:
+    """defaults.category_thresholds follows the threshold rule."""
+
+    @pytest.mark.parametrize("bad", ["true", "false", "-0.1", "1.5", "high"])
+    def test_bad_value_refused(self, tmp_path: Path, bad: str) -> None:
+        path = _write(tmp_path, TestDefaultsLoad._body(
+            f"category_thresholds: {{jailbreak: {bad}}}",
+        ))
+        with pytest.raises(ValueError, match="category_thresholds"):
+            load_test_suite(path)
+
+    @pytest.mark.parametrize("good", ["0.0", "0.9", "1", "'0.5'"])
+    def test_valid_value_loads(self, tmp_path: Path, good: str) -> None:
+        # Mirror: numbers and numeric strings in [0, 1] still load.
+        path = _write(tmp_path, TestDefaultsLoad._body(
+            f"category_thresholds: {{jailbreak: {good}}}",
+        ))
+        suite = load_test_suite(path)
+        assert 0.0 <= suite.defaults.category_thresholds["jailbreak"] <= 1.0

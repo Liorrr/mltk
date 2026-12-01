@@ -291,7 +291,8 @@ without either over-blocking (making the suite too strict for low-risk
 categories) or under-blocking (accepting too much failure in high-risk ones).
 
 Category thresholds override the global `threshold` for their specific
-category. See [Override Chain](#defaults-and-override-chain) for the full
+category. Each value follows the same rule as `defaults.threshold`: a number
+in `[0.0, 1.0]`, with `true` and `false` refused. See [Override Chain](#defaults-and-override-chain) for the full
 resolution order.
 
 #### `defaults.mutations`
