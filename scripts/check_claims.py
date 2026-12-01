@@ -226,10 +226,11 @@ def in_scope(path: str) -> bool:
 
 
 def files_in_scope(root: Path) -> list[str]:
+    # Decode strictly: a path that cannot be decoded raises (UnicodeDecodeError)
+    # instead of being replaced and then skipped as a missing file.
     output = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "-z"],
-        check=True, capture_output=True, text=True, encoding="utf-8",
-    ).stdout
+        ["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True,
+    ).stdout.decode("utf-8")
     return sorted(
         name for name in output.split("\0")
         if name and in_scope(name) and (root / name).is_file()
@@ -402,7 +403,7 @@ def _scan_table(unit: _Unit, caption: str, report, root: Path, today: date) -> N
                 report(number, rule, text[start:end])
         # An approximate timing ("~50ms") in a table cell is a measurement; one is
         # enough. A bare bound ("< 2 min") is a budget unless the row also estimates.
-        timings = [_plain_cell(cell) for cell in cells[1:] if _DURATION_RE.match(_plain_cell(cell))]
+        timings = [_plain_cell(cell) for cell in cells if _DURATION_RE.match(_plain_cell(cell))]
         timed = any(cell.startswith(("~", "≈")) for cell in timings)
         already = any(rule == SPEED for _, _, rule in matches)
         if timed and not already and not _backed(SPEED, evidence, root, today):
@@ -513,7 +514,7 @@ def main(argv: list[str] | None = None) -> int:
         pass
     try:
         paths = args.paths or files_in_scope(root)
-    except (OSError, subprocess.CalledProcessError) as error:
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError) as error:
         print(f"check_claims: cannot list the tracked files under {root} ({error}). "
               "Run it in a git checkout, or pass the files to check.")
         return 2

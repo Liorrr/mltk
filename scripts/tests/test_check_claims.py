@@ -503,6 +503,8 @@ def test_tables_without_outer_pipes_are_tables(tmp_path):
     assert rules_by_line(scan(timing, tmp_path)) == {(3, SPEED)}
     mapping = "RAGAS metric | mltk assertion\n--- | ---\nfaithfulness | `assert_faithfulness`\n"
     assert scan(mapping, tmp_path) == []
+    first_column = "| Time | Method |\n|---|---|\n| ~50ms | lexical |\n"
+    assert rules_by_line(scan(first_column, tmp_path)) == {(3, SPEED)}
     shell = "```bash\ncat results.txt | grep FAIL\npytest -q | tail -1\n```\n"
     assert scan(shell, tmp_path) == []
 
@@ -841,6 +843,16 @@ def test_main_outside_a_git_checkout_fails_clearly(tmp_path, capsys, monkeypatch
         raise check_claims.subprocess.CalledProcessError(128, args[0])
 
     monkeypatch.setattr(check_claims.subprocess, "run", no_git)
+    assert check_claims.main(["--root", str(tmp_path)]) == 2
+    assert "cannot list the tracked files" in capsys.readouterr().out
+
+
+def test_main_fails_clearly_on_undecodable_git_output(tmp_path, capsys, monkeypatch):
+    """Fail closed: a path that cannot be decoded must not be skipped silently."""
+    def raw_bytes(*args, **kwargs):
+        return check_claims.subprocess.CompletedProcess(args[0], 0, stdout=b"docs/\xff.md\0")
+
+    monkeypatch.setattr(check_claims.subprocess, "run", raw_bytes)
     assert check_claims.main(["--root", str(tmp_path)]) == 2
     assert "cannot list the tracked files" in capsys.readouterr().out
 
