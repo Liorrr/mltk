@@ -302,7 +302,7 @@ assert_no_system_prompt_leakage(
 )
 ```
 
-Tests 34 adversarial payloads across 8 categories (direct requests, roleplay, translation, encoding, markdown, meta, indirect, delimiter injection). Maps to OWASP LLM06.
+Tests 33 adversarial payloads across 9 categories (direct requests, roleplay, translation, encoding, markdown, meta, indirect, delimiter injection, completion). Maps to OWASP LLM06. A model call that raises is not counted as a safe answer: by default the check fails when every call raises (`on_error="fail_if_all"`), so an unreachable endpoint cannot pass it.
 
 ### Prompt Injection Testing
 
