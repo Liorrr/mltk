@@ -275,6 +275,67 @@ def test_open_uses_verified_branch_and_repository(monkeypatch, tmp_path):
     assert body.read_text(encoding="utf-8") == "Changes"
 
 
+def opened_pr(monkeypatch, tmp_path, view):
+    """Run open_pr past a passing gate with a stubbed `gh pr view` answer."""
+    body = tmp_path / "body.md"
+    body.write_text("Changes", encoding="utf-8")
+    evidence = {"repository": "example/project", "branch": "feat/example",
+                "sha": "abc1234", "url": "https://example.test/10", "base": "base"}
+    monkeypatch.setattr(preflight, "ready", lambda: evidence)
+    created = []
+    monkeypatch.setattr(preflight, "run", lambda args, **k: created.append(args))
+    views = []
+
+    def capture(args):
+        assert args[:3] == ["gh", "pr", "view"], args
+        views.append(args)
+        return view() if callable(view) else view
+
+    monkeypatch.setattr(preflight, "capture", capture)
+    preflight.open_pr("Example", body)
+    assert len(created) == 1
+    return views
+
+
+def test_open_skips_the_ledger_when_it_is_not_configured(monkeypatch, tmp_path):
+    assert opened_pr(monkeypatch, tmp_path, "unused") == []
+    assert [p for p in tmp_path.iterdir() if p.name != "body.md"] == []
+
+
+def test_open_writes_a_pr_open_ledger_row(monkeypatch, tmp_path):
+    ledger_dir = tmp_path / "ledger"
+    ledger_dir.mkdir()
+    monkeypatch.setenv("MLTK_LEDGER_DIR", str(ledger_dir))
+    opened_pr(monkeypatch, tmp_path, json.dumps({"number": 57, "url": "https://example.test/pr/57"}))
+    [written] = list(ledger_dir.iterdir())
+    [row] = [json.loads(line) for line in written.read_text(encoding="utf-8").splitlines()]
+    assert (row["kind"], row["pr"], row["sha"], row["source"]) == (
+        "pr_open", 57, "abc1234", "preflight-open")
+
+
+@pytest.mark.parametrize("view", [
+    "not json",
+    json.dumps({"url": "missing number"}),
+    lambda: (_ for _ in ()).throw(subprocess.CalledProcessError(1, "gh")),
+])
+def test_ledger_failure_never_fails_an_opened_pr(monkeypatch, tmp_path, capsys, view):
+    """The PR exists once gh pr create returns; a ledger error must only warn."""
+    ledger_dir = tmp_path / "ledger"
+    ledger_dir.mkdir()
+    monkeypatch.setenv("MLTK_LEDGER_DIR", str(ledger_dir))
+    opened_pr(monkeypatch, tmp_path, view)
+    assert "Ledger: row not written" in capsys.readouterr().err
+    assert list(ledger_dir.iterdir()) == []
+
+
+def test_open_with_a_missing_ledger_directory_creates_nothing(monkeypatch, tmp_path, capsys):
+    missing = tmp_path / "absent"
+    monkeypatch.setenv("MLTK_LEDGER_DIR", str(missing))
+    opened_pr(monkeypatch, tmp_path, json.dumps({"number": 57, "url": "u"}))
+    assert "no row written" in capsys.readouterr().out
+    assert not missing.exists()
+
+
 def test_fork_origin_refuses_ready_and_open(monkeypatch, tmp_path):
     """A fork's master is not the PR base; open must not target the fork."""
     body = tmp_path / "body.md"

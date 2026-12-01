@@ -1,0 +1,180 @@
+"""Tests for the delegated-worker output check."""
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import check_worker  # noqa: E402
+
+REPORT = """Some log lines first.
+
+## Report: scan fixes
+**Status:** done
+**Changed:** src/mltk/scan/leakage.py - fix
+**Verification:** pytest tests/test_scan -q -> 40 passed
+**Cross-deps:** none
+**Notes:** none
+"""
+
+
+def test_passes_owned_changes_with_tests_and_report():
+    paths = ["src/mltk/scan/leakage.py", "tests/test_scan/test_leakage.py"]
+    owned = ["src/mltk/scan/**", "tests/test_scan/**"]
+    assert check_worker.check(paths, owned, ["tests/test_scan"], REPORT) == []
+
+
+def test_empty_diff_never_passes():
+    assert check_worker.check([], ["**"], ["tests"], REPORT) == [
+        "no changes against the base commit"]
+
+
+@pytest.mark.parametrize("path", [
+    "src/mltk/core/empty.py", "BACKLOG.md", "src/mltk/scan_extra/x.py",
+    "tests/test_scan.py",
+])
+def test_path_outside_owned_globs_fails(path):
+    problems = check_worker.check([path, "src/mltk/scan/a.py"],
+                                  ["src/mltk/scan/**", "tests/test_scan/**"], ["tests"], REPORT)
+    assert problems == [f"outside owned paths: {path}"]
+
+
+@pytest.mark.parametrize(("pattern", "path", "expected"), [
+    ("src/mltk/scan/**", "src/mltk/scan/deep/x.py", True),
+    ("src/mltk/scan/*", "src/mltk/scan/deep/x.py", False),
+    ("src/mltk/scan/*.py", "src/mltk/scan/x.py", True),
+    ("**/README.md", "README.md", True),
+    ("**/README.md", "docs/a/README.md", True),
+    ("docs/?.md", "docs/a.md", True),
+    ("docs/?.md", "docs/ab.md", False),
+    ("src/mltk/scan.py", "src/mltk/scanXpy", False),
+])
+def test_glob_semantics(pattern, path, expected):
+    assert bool(check_worker.glob_regex(pattern).match(path)) is expected
+
+
+@pytest.mark.parametrize(("path", "needed"), [
+    ("src/mltk/scan/leakage.py", "tests/test_scan/"),
+    ("src/mltk/scan/sub/deep.py", "tests/test_scan/"),
+    ("src/mltk/doctor.py", "tests/test_doctor"),
+    ("src/mltk/_rust.py", "tests/test_rust"),
+    ("src/mltk/__init__.py", "tests/regression"),
+    ("src/mltk/py.typed", None),
+    ("tests/test_scan/test_x.py", None),
+    ("docs/index.md", None),
+])
+def test_required_tests_mapping(path, needed):
+    assert check_worker.required_tests(path) == needed
+
+
+def test_every_source_package_has_a_test_mirror():
+    """The mapping is only enforceable if each package has its tests/test_<pkg>/."""
+    root = Path(check_worker.ROOT)
+    packages = [p.name for p in (root / "src/mltk").iterdir()
+                if p.is_dir() and not p.name.startswith("__")]
+    assert packages
+    assert [name for name in packages if not (root / f"tests/test_{name}").is_dir()] == []
+
+
+@pytest.mark.parametrize(("tests_ran", "ok"), [
+    (["tests/test_scan"], True),
+    (["tests/test_scan/"], True),
+    (["tests/test_scan/test_leakage.py"], True),
+    (["./tests/test_scan"], True),
+    (["tests\\test_scan"], True),
+    (["tests"], True),
+    (["tests/test_scanner"], False),
+    (["tests/regression"], False),
+    ([], False),
+])
+def test_touched_package_needs_its_test_run(tests_ran, ok):
+    problems = check_worker.check(["src/mltk/scan/leakage.py"], ["**"], tests_ran, REPORT)
+    assert (problems == []) is ok
+    if not ok:
+        assert problems == ["no recorded test run for tests/test_scan/ (changed source needs it)"]
+
+
+def test_top_level_module_prefix_covers_its_test_files():
+    assert check_worker.check(["src/mltk/_rust.py"], ["**"], ["tests/test_rust_bridge.py"],
+                              REPORT) == []
+
+
+def test_docs_only_change_needs_no_tests():
+    assert check_worker.check(["docs/index.md"], ["docs/**"], [], REPORT) == []
+
+
+@pytest.mark.parametrize(("report", "problem"), [
+    (None, "no worker report given"),
+    ("all done, trust me", "no '## Report: <task>' block"),
+    (REPORT.replace("**Verification:**", "Verification:"), "missing **Verification:**"),
+    (REPORT.replace("**Cross-deps:** none\n", ""), "missing **Cross-deps:**"),
+    (REPORT.replace("done", "partial", 1), "worker reported status 'partial'"),
+    (REPORT.replace("done", "finished", 1), "status 'finished' is not one of"),
+])
+def test_report_block_is_required(report, problem):
+    problems = check_worker.check(["docs/index.md"], ["docs/**"], [], report)
+    assert len(problems) == 1
+    assert problem in problems[0]
+
+
+# --- git layer ---------------------------------------------------------------
+
+def git(cwd, *args):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path):
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.name", "Test")
+    git(tmp_path, "config", "user.email", "test@example.invalid")
+    git(tmp_path, "config", "core.autocrlf", "false")
+    (tmp_path / "keep.py").write_text("a = 1\n" * 20, encoding="utf-8")
+    (tmp_path / "gone.py").write_text("b = 2\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("ignored/\n", encoding="utf-8")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    return tmp_path, git(tmp_path, "rev-parse", "HEAD")
+
+
+def test_clean_tree_has_no_changes(repo):
+    path, base = repo
+    assert check_worker.changed_paths(base, path) == []
+
+
+def test_uncommitted_untracked_deleted_and_renamed_paths_count(repo):
+    path, base = repo
+    (path / "src").mkdir()
+    git(path, "mv", "keep.py", "src/moved.py")
+    (path / "gone.py").unlink()
+    (path / "new.txt").write_text("x", encoding="utf-8")
+    (path / "ignored").mkdir()
+    (path / "ignored" / "skip.txt").write_text("x", encoding="utf-8")
+    assert sorted(check_worker.changed_paths(base, path)) == [
+        "gone.py", "keep.py", "new.txt", "src/moved.py"]
+
+
+def test_committed_changes_count(repo):
+    path, base = repo
+    (path / "added.py").write_text("c = 3\n", encoding="utf-8")
+    git(path, "add", "added.py")
+    git(path, "commit", "-q", "-m", "worker commit")
+    assert check_worker.changed_paths(base, path) == ["added.py"]
+
+
+def test_rename_out_of_owned_area_fails_on_the_source_side(repo):
+    path, base = repo
+    git(path, "mv", "keep.py", "allowed.py")
+    problems = check_worker.check(check_worker.changed_paths(base, path),
+                                  ["allowed.py"], [], REPORT)
+    assert problems == ["outside owned paths: keep.py"]
+
+
+def test_unknown_base_is_an_error(repo):
+    path, _ = repo
+    with pytest.raises(subprocess.CalledProcessError):
+        check_worker.changed_paths("0" * 40, path)

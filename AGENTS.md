@@ -124,6 +124,11 @@ message, which the orchestrator reads from a file):
 **Notes:** <surprises, decisions, anything the orchestrator should review>
 ```
 
+The orchestrator then runs `python scripts/check_worker.py <base> --owned
+<glob> --tests-ran <path> --report <file>`. It fails on any change outside
+your owned paths, a changed `src/mltk/<pkg>/` without a `tests/test_<pkg>/`
+run, or a report without the block above.
+
 ## graphify
 
 This project has a knowledge graph at `graphify-out/`.
