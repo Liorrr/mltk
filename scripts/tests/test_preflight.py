@@ -307,6 +307,16 @@ def test_job_install_refuses_global_environment(monkeypatch):
     assert calls == []
 
 
+def test_docs_freshness_runs_count_and_claims_gates():
+    """Both docs gates stay in the required docs-freshness job, and both are linted."""
+    assert preflight.COMMANDS["docs-freshness"] == [
+        ["python", "scripts/bump.py", "verify", "--skip-test-count"],
+        ["python", "scripts/check_claims.py"],
+    ]
+    linted = {path for command in preflight.COMMANDS["lint"] for path in command}
+    assert {"scripts/check_claims.py", "scripts/tests/test_check_claims.py"} <= linted
+
+
 def test_ci_uses_shared_jobs_and_keeps_matrix():
     """Prevent workflow edits from silently dropping local/CI parity."""
     workflow = (preflight.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

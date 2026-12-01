@@ -155,10 +155,9 @@ DEFAULT_GLINER_ENTITIES: list[str] = [
 def _get_presidio_analyzer() -> Any:
     """Create and cache the Presidio AnalyzerEngine with spaCy backend.
 
-    Presidio's AnalyzerEngine is expensive to initialize (~2-5 seconds on
-    first call) because it loads the spaCy NLP model (en_core_web_lg) and
-    registers all built-in recognizers. We cache it so subsequent calls
-    within the same process are instant.
+    Creating Presidio's AnalyzerEngine loads the spaCy NLP model
+    (en_core_web_lg) and registers all built-in recognizers, so it is
+    created once and cached; later calls in the same process reuse it.
 
     Returns:
         A configured ``presidio_analyzer.AnalyzerEngine`` instance.
@@ -325,8 +324,8 @@ def scan_pii_gliner(
       - Legal: "case number", "court name", "attorney name"
       - Finance: "account number", "routing number", "portfolio id"
 
-    The trade-off: GLiNER is slower than Presidio (~100ms vs ~10ms per
-    text) and has lower precision on standard entities. Use Presidio for
+    The trade-off: GLiNER runs a transformer model on every text and has
+    lower precision on standard entities. Use Presidio for
     general PII; use GLiNER for domain-specific extensions.
 
     Args:

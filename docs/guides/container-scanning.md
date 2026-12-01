@@ -68,7 +68,7 @@ CI systems need to fail a build.
 
 !!! tip "Caching Trivy's vulnerability database"
     Trivy downloads its database on first run. Cache `~/.cache/trivy`
-    between workflow runs to cut scan time from ~30s to <5s.
+    between workflow runs so later scans skip the database download.
 
 ### GitLab CI
 

@@ -274,32 +274,18 @@ Industry-standard format for CI/CD dashboards. Compatible with Jenkins, GitLab C
 
 ---
 
-## Comparison with other tools
+## Design notes
 
-### vs Evidently TestSuite
+- **Any assertion works.** Any function that returns `TestResult` (or raises
+  `MltkAssertionError`) can be added; there is no test-class hierarchy to learn.
+- **Small API.** `MltkSuite("name")`, then `add`, `run`, and the exporters.
+- **Exports.** `to_json`, `to_html`, and `to_junit`, so CI systems read the
+  results natively.
+- **Method chaining.** `add` returns the suite, so calls can be chained.
+- **Core dependencies only.** The suite needs nothing beyond mltk's core
+  (numpy and pandas).
 
-| Feature | mltk MltkSuite | Evidently TestSuite |
-|---------|----------------|---------------------|
-| Scope | Any mltk assertion (121+ built-in) | Evidently's own test presets |
-| Dependencies | Zero (pure Python core) | pandas, scipy, plotly |
-| Export | JSON, HTML, JUnit XML | JSON, HTML |
-| CI integration | JUnit XML native | Requires custom parsing |
-| Custom assertions | Any function returning TestResult | Must use Evidently's test classes |
-| Method chaining | Yes | Yes |
-
-mltk's approach is lighter: any function that returns `TestResult` (or raises `MltkAssertionError`) works. No need to learn a test-class hierarchy.
-
-### vs Great Expectations Suite
-
-| Feature | mltk MltkSuite | Great Expectations Suite |
-|---------|----------------|--------------------------|
-| Setup | `MltkSuite("name")` | Requires data context, datasource, checkpoint |
-| Learning curve | 3 methods: add, run, to_json | Dozens of concepts (expectations, validators, stores) |
-| Assertion count | 121+ mltk assertions | 300+ expectations |
-| Export | JSON, HTML, JUnit XML | JSON (Data Docs for HTML) |
-| Overhead | Milliseconds | Seconds (heavier validation engine) |
-
-mltk prioritizes simplicity. If you already use mltk assertions in pytest, migrating to `MltkSuite` is a one-line change per assertion.
+If you already use mltk assertions in pytest, migrating to `MltkSuite` is a one-line change per assertion.
 
 ---
 

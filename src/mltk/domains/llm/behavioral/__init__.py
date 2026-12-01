@@ -7,8 +7,6 @@ Test whether models produce consistent outputs across:
 - Retrieval queries (RAG document consistency) -- S70
 - Semantic equivalence (NLI bidirectional) -- S70
 - Directional expectations (CheckList DIR) -- S70
-
-First-mover: no competitor offers these as pytest assertions.
 """
 
 from __future__ import annotations

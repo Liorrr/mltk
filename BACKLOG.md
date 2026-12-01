@@ -230,6 +230,12 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 
 ## BACKLOG (not yet scheduled)
 
+### Follow-ups from the claims check — found 2026-12-01
+- [x] **Unbacked performance and comparison claims in public text.** Removed from the README, docs, docstrings and the demo; `scripts/check_claims.py` in the `docs-freshness` job keeps them out (this change).
+- [ ] **Benchmark harness.** `benchmarks/bench_drift.py` and `bench_pii.py` do not compare the Rust and Python paths in one process. Rewrite them as an A/B that toggles `mltk._rust.RUST_AVAILABLE` for KS, PSI, KL, JS, Wasserstein and cosine at several sizes, with numpy-array and list inputs, reporting median and min per engine and the ratio. Write each run to `benchmarks/results/<date>-<version>-<platform>.json` with the version, release commit, wheel tag, Python, numpy, scipy, CPU and OS (no host or user names), benchmark the released wheel in a non-blocking workflow, and restate the README Rust section from the measured ratios.
+- [ ] **Type-check ratchet.** mypy is configured but never runs in CI, and under a newer interpreter it stops at parse time on a dependency, so the real baseline is unknown. Measure it in a 3.12 environment, excuse failing packages through a committed, shrink-only override list, and run mypy in an existing required job.
+- [ ] **Degenerate-input meta-test.** One parametrised test over every `discover_assertions()` name: empty input fails by default where `on_empty` exists, judge errors never pass where `on_error` exists, and metric assertions do not pass on NaN. Every assertion is classified as covered or exempt, and the exempt list may only shrink.
+
 ### Follow-ups from the judge-callback contract — found 2026-11-19
 - [ ] **GLiNER backbone files are not pinned.** `_GLINER_REVISIONS` pins the GLiNER weights and `gliner_config.json`, but GLiNER builds its DeBERTa backbone from `config.json`, `tokenizer_config.json` and `spm.model` fetched from the backbone repository's `main` branch, and no `GLiNER.from_pretrained` argument pins them. A full pin needs a local snapshot folder (both repositories at known commits, with the GLiNER config pointing at the local backbone) and a loader option to use it.
 

@@ -1,0 +1,870 @@
+"""Tests for scripts/check_claims.py, the unbacked-claims gate.
+
+Must-fail fixtures are verbatim copies of the public text this gate was built
+to stop (taken from master before the cleanup). Must-pass cases are the
+look-alikes the rules must leave alone, so every narrowing has a mirror.
+"""
+from __future__ import annotations
+
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+_SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+import check_claims  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures" / "claims"
+TODAY = date(2026, 12, 1)
+RESULTS_URL = "https://github.com/Liorrr/mltk/blob/master/benchmarks/results/run.json"
+
+
+def scan(text, root, path="docs/api/example.md"):
+    return check_claims.scan_text(text, path, root, today=TODAY)
+
+
+def rules_by_line(findings):
+    return {(finding.line, finding.rule) for finding in findings}
+
+
+def line_of(text, needle):
+    for number, line in enumerate(text.splitlines(), start=1):
+        if needle in line:
+            return number
+    raise AssertionError(f"fixture text has no line containing {needle!r}")
+
+
+# ---------------------------------------------------------------------------
+# Must-fail: the real offenders, verbatim
+# ---------------------------------------------------------------------------
+
+SPEED = "speed"
+COMPETITIVE = "competitive"
+TABLE = "comparison-table"
+COUNT = "competitor-count"
+
+MUST_FAIL = {
+    "readme_rust_and_comparison.md": [
+        ("10-100x speedup", SPEED),
+        ("| Feature | Great Expectations", TABLE),
+    ],
+    "readme_behavioral.md": [("No other ML testing tool", COMPETITIVE)],
+    "demo_script_beat3.md": [
+        ("our first-mover feature", COMPETITIVE),
+        ("**No other tool ships this", COMPETITIVE),
+        ("No other tool tests this", COMPETITIVE),
+    ],
+    "demo_script_beats5_to_recap.md": [
+        ("56 attacks in under a second", SPEED),
+        ("All of this in under a second", SPEED),
+        ("DeepEval has ~50 LLM metrics", COUNT),
+        ("10-100x speedup over pure", SPEED),
+        ("No other tool does data quality", COMPETITIVE),
+        ("first and only tool", COMPETITIVE),
+        ("No other tool combines", COMPETITIVE),
+    ],
+    "demo_script_cheatsheet.md": [
+        ('"56 attacks in under a second" should', SPEED),
+        ('"No other tool tests this."', COMPETITIVE),
+        ("56 attacks in under a second. Your security gate", SPEED),
+    ],
+    "mcp_evaluation_intro.md": [
+        ("**No other testing tool validates", COMPETITIVE),
+        ("JSON Schema. No other", COMPETITIVE),
+        ("access patterns. mltk is", COMPETITIVE),
+    ],
+    "mcp_evaluation_table.md": [("| Capability | mltk | DeepEval", TABLE)],
+    "mcp_evaluation_gap.md": [("and nobody validates that", COMPETITIVE)],
+    "mcp_evaluation_deepeval_section.md": [("DeepEval (8.6K GitHub stars) shipped", COUNT)],
+    "pii_ner_performance.md": [
+        ("| `regex` | ~1ms |", SPEED),
+        ("| `ner` | ~50-100ms", SPEED),
+        ("| 10 | <10ms |", SPEED),
+        ("| 10,000 | ~10s |", SPEED),
+    ],
+    "behavioral_consistency_fast.md": [
+        ("No 14ms-per-pair", SPEED),
+        ("no 500ms-per-pair NLI overhead", SPEED),
+    ],
+    "behavioral_consistency_methods.md": [
+        ('| `"embedding"` |', SPEED),
+        ('| `"entailment"` |', SPEED),
+        ('| `"judge"` |', SPEED),
+    ],
+    "behavioral_consistency_gpu.md": [("~14ms per pair. Entailment takes", SPEED)],
+    "synthetic_qa_modes.md": [("| **LLM** |", SPEED)],
+    "container_scanning_cache.md": [("cut scan time from ~30s to <5s", SPEED)],
+    "rag_evaluation_ci_gate.md": [("runs in milliseconds", SPEED)],
+    "s72_mmd_performance.md": [("~2-4 seconds for 500 samples", SPEED)],
+    "mcp_evaluation_resource_access.md": [
+        ("unique to mltk -- no other testing tool", COMPETITIVE),
+    ],
+    "mcp_evaluation_only_assertion.md": [
+        ("the only assertion in any testing framework", COMPETITIVE),
+    ],
+    "mcp_server_intro.md": [("No other ML testing toolkit", COMPETITIVE)],
+    "mcp_server_comparison.md": [
+        ("No other ML testing toolkit currently", COMPETITIVE),
+        ("| Toolkit | MCP Server", TABLE),
+        ("MCP support in competing frameworks", COMPETITIVE),
+    ],
+    "multimodal_intro.md": [
+        ("**The competitor gap.** DeepEval provides 7", COMPETITIVE),
+        ("**The competitor gap.** DeepEval provides 7", COUNT),
+        ("(GPT-4V required). No", COMPETITIVE),
+        ("assertion. No competitor provides", COMPETITIVE),
+        ("that DeepEval entirely lacks", COMPETITIVE),
+    ],
+    "multimodal_comparison.md": [
+        ("| Capability | mltk | DeepEval", TABLE),
+        ("**The gap DeepEval cannot close:**", COMPETITIVE),
+        ("**The gap DeepEval cannot close:**", COUNT),
+        ("cost-constrained environments. DeepEval has", COMPETITIVE),
+        ("numerical path is mltk's first-mover", COMPETITIVE),
+        ("**The gap no other tool has:**", COMPETITIVE),
+        ("VQA accuracy assertion. No", COMPETITIVE),
+    ],
+    "recommendation_intro.md": [("the **first ML testing toolkit**", COMPETITIVE)],
+    "recommendation_first_mover.md": [
+        ("## First-Mover Advantage", COMPETITIVE),
+        ("No other ML testing framework offers", COMPETITIVE),
+        ("| Framework | Hit Rate", TABLE),
+    ],
+    "red_team_comparison.md": [
+        ("| Capability | mltk | Promptfoo", TABLE),
+        ("**The gap Promptfoo cannot close:**", COMPETITIVE),
+        ("**The gap Giskard cannot close:**", COMPETITIVE),
+        ("**mltk's unique position:** The only tool where", COMPETITIVE),
+    ],
+    "yaml_red_team_intro.md": [
+        ("**The first-mover differentiator:**", COMPETITIVE),
+        ("Python-only. mltk is the only place", COMPETITIVE),
+    ],
+    "yaml_red_team_thresholds.md": [("versus all other red team tools", COMPETITIVE)],
+    "yaml_red_team_comparison.md": [
+        ("## Comparison with Competitors", COMPETITIVE),
+        ("analyzing every competing tool", COMPETITIVE),
+        ("| Capability | mltk | Promptfoo", TABLE),
+        ("**The gap Promptfoo cannot close:**", COMPETITIVE),
+        ("**The gap Giskard cannot close:** Giskard has no YAML", COMPETITIVE),
+    ],
+    "eval_pipeline_comparison.md": [
+        ("## Comparison with Competitors", COMPETITIVE),
+        ("| Feature | Inspect AI", TABLE),
+        ("No other framework integrates", COMPETITIVE),
+        ("Inspect AI requires `inspect_ai` (13+ transitive", COUNT),
+    ],
+    "eval_pipeline_judge_cost.md": [("expensive and slower than", SPEED)],
+    "eval_datasets_comparison.md": [
+        ("## Competitor Comparison", COMPETITIVE),
+        ("| Feature | DVC | HF Datasets", TABLE),
+    ],
+    "summarization_vs_rouge.md": [("| Aspect | ROUGE | mltk summarization |", TABLE)],
+    "llm_judge_comparison.md": [
+        ("## Comparison: mltk vs DeepEval", COMPETITIVE),
+        ("| Aspect | DeepEval | mltk |", TABLE),
+    ],
+    "suite_api_comparison.md": [
+        ("### vs Evidently TestSuite", COMPETITIVE),
+        ("| Feature | mltk MltkSuite | Evidently TestSuite |", TABLE),
+        ("### vs Great Expectations Suite", COMPETITIVE),
+        ("| Feature | mltk MltkSuite | Great Expectations Suite |", TABLE),
+    ],
+    "trace_evaluation_platforms.md": [("| Platform | Span eval anchor", TABLE)],
+    "trace_evaluation_comparison.md": [
+        ("## Competitor Comparison", COMPETITIVE),
+        ("| Feature | mltk | Arize Phoenix", TABLE),
+        ("mltk is the only library", COMPETITIVE),
+        ("constructs. All other platforms require", COMPETITIVE),
+        ("span assertions run in 0 ms", SPEED),
+    ],
+    "observability_comparison.md": [
+        ("## Competitive Comparison", COMPETITIVE),
+        ("| Dimension | Phoenix native evals", TABLE),
+    ],
+    "synthetic_qa_out_of_scope.md": [
+        ("is unique to mltk among open-source", COMPETITIVE),
+        ("generators. RAGAS and DeepEval do not generate", COMPETITIVE),
+        ("earliest-available first-mover", COMPETITIVE),
+    ],
+    "synthetic_qa_distractors.md": [
+        ("with the question. No other open-source", COMPETITIVE),
+        ("first-mover capability", COMPETITIVE),
+    ],
+    "synthetic_qa_comparison.md": [
+        ("## Competitive Comparison", COMPETITIVE),
+        ("| Feature | mltk | RAGAS", TABLE),
+        ("All three competitors require", COMPETITIVE),
+    ],
+    "roadmap_tables.md": [
+        ("### Where mltk LEADS (no competitor matches)", COMPETITIVE),
+        ("| Capability | mltk | Nearest Competitor | Gap |", TABLE),
+        ("| Behavioral consistency testing |", COMPETITIVE),
+        ("### Where mltk TRAILS (competitors are ahead)", COMPETITIVE),
+        ("| Capability | mltk Status | Who Leads", TABLE),
+        ("| **Multimodal evaluation** |", COUNT),
+        ("| Capability | mltk | Competitors | Notes |", TABLE),
+        ("| Drift detection |", COUNT),
+    ],
+    "method_dispatch_batch.md": [
+        ("significantly faster than", SPEED),
+        ("| 10 | <1ms", SPEED),
+        ("| 1000 | ~5ms", SPEED),
+    ],
+    "data_drift_methods.md": [("Requires scipy, slower than KS", SPEED)],
+    "data_drift_rust.md": [("10-100x faster", SPEED)],
+    "devops_batch_inserts.md": [("significantly faster than per-row", SPEED)],
+    "devops_rust.md": [("10-100x faster", SPEED)],
+    "server_platform_batch_inserts.md": [("significantly faster than individual", SPEED)],
+    "scan_intro.md": [("No other tool does both", COMPETITIVE)],
+    "behavioral_consistency_intro.md": [("No other testing tool", COMPETITIVE)],
+    "contracts_intro.md": [("no competitor has this", COMPETITIVE)],
+    "eu_ai_act_intro.md": [("No competitor has this", COMPETITIVE)],
+    "index_behavioral.md": [("No other tool ships", COMPETITIVE)],
+    "index_status.md": [("the only ML testing tool", COMPETITIVE)],
+}
+
+
+def test_every_fixture_file_has_expectations():
+    on_disk = {path.name for path in FIXTURES.glob("*.md")}
+    assert on_disk == set(MUST_FAIL)
+
+
+@pytest.mark.parametrize("name", sorted(MUST_FAIL))
+def test_real_offenders_fail(name, tmp_path):
+    text = (FIXTURES / name).read_text(encoding="utf-8")
+    found = rules_by_line(scan(text, tmp_path))
+    expected = {(line_of(text, needle), rule) for needle, rule in MUST_FAIL[name]}
+    assert expected <= found, f"missing {sorted(expected - found)}; found {sorted(found)}"
+
+
+PY_MUST_FAIL = [
+    (  # src/mltk/domains/llm/bertscore.py:24-25
+        "src/mltk/domains/llm/bertscore.py",
+        '    """Assert BERTScore F1 meets threshold.\n\n'
+        "    Takes pre-computed token embeddings (not raw text -- user\n"
+        "    handles tokenization/encoding). Uses Rust backend when\n"
+        "    available for 10-100x speedup over the pure-numpy fallback.\n",
+        "10-100x speedup",
+        SPEED,
+    ),
+    (  # src/mltk/domains/llm/behavioral/__init__.py:11
+        "src/mltk/domains/llm/behavioral/__init__.py",
+        "- Directional expectations (CheckList DIR) -- S70\n\n"
+        "First-mover: no competitor offers these as pytest assertions.\n"
+        '"""\n',
+        "First-mover",
+        COMPETITIVE,
+    ),
+    (  # demo/run_demo.py:347-348 (talk track)
+        "demo/run_demo.py",
+        '    # TALK: "Behavioral consistency is our first-mover feature.\n'
+        "    #        No other tool ships this as pytest assertions.\n",
+        "No other tool ships",
+        COMPETITIVE,
+    ),
+    (  # demo/run_demo.py:353-360 (printed banner and line)
+        "demo/run_demo.py",
+        "    _banner(\n"
+        "        3,\n"
+        '        "Behavioral Consistency -- First-Mover",\n'
+        "    )\n"
+        "    print(\n"
+        '        f"\\n  {_BOLD}No other tool{_RESET} ships"\n'
+        '        " behavioral consistency as"\n'
+        '        " pytest assertions."\n'
+        "    )\n",
+        "No other tool",
+        COMPETITIVE,
+    ),
+    (  # demo/run_demo.py:825-828
+        "demo/run_demo.py",
+        "    # TALK: \"That's the full pipeline. Data quality, PII,\n"
+        "    #        behavioral consistency, synthetic QA, RAG\n"
+        "    #        faithfulness, and red team security -- all in\n"
+        '    #        under a second, all as pytest assertions."\n',
+        "under a second",
+        SPEED,
+    ),
+    (  # src/mltk/domains/llm/mcp.py:16-18
+        "src/mltk/domains/llm/mcp.py",
+        "1. **Schema conformance** -- validates tool args against JSON Schema\n"
+        "   (the single biggest gap vs. competitors like DeepEval, which require\n"
+        "   manually specifying expected arg values instead of using the schema\n",
+        "biggest gap vs. competitors",
+        COMPETITIVE,
+    ),
+    (  # src/mltk/data/pii_ner.py:328
+        "src/mltk/data/pii_ner.py",
+        "    The trade-off: GLiNER is slower than Presidio (~100ms vs ~10ms per\n"
+        "    text) and has lower precision on standard entities. Use Presidio for\n",
+        "slower than Presidio",
+        SPEED,
+    ),
+    (  # src/mltk/server/storage.py:171-172
+        "src/mltk/server/storage.py",
+        "        Uses ``executemany`` for batch-inserting individual results, which is\n"
+        "        significantly faster than issuing one ``execute`` per row.\n",
+        "significantly faster than",
+        SPEED,
+    ),
+    (  # src/mltk/domains/llm/synthetic/generator.py:17-18
+        "src/mltk/domains/llm/synthetic/generator.py",
+        "Research context:  RAGAS ``TestsetGenerator`` requires a\n"
+        "knowledge graph (2+ LLM calls per chunk).  DeepEval\n",
+        "Research context:  RAGAS",
+        COUNT,
+    ),
+]
+
+
+@pytest.mark.parametrize(("path", "text", "needle", "rule"), PY_MUST_FAIL)
+def test_python_offenders_fail(path, text, needle, rule, tmp_path):
+    found = rules_by_line(scan(text, tmp_path, path))
+    assert (line_of(text, needle), rule) in found, sorted(found)
+
+
+# ---------------------------------------------------------------------------
+# Must-pass mirror corpus: look-alikes the rules have to leave alone
+# ---------------------------------------------------------------------------
+
+MUST_PASS = [
+    # Plain-English "only" / "nobody" / "no other" / "first".
+    ("docs/api/cv.md", "`threshold` is required and keyword-only: FAR is only meaningful at "
+     "the threshold the system actually accepts at. Earlier versions picked the median mate "
+     "similarity as the threshold, which reported a FAR for a threshold nobody deployed.\n"),
+    ("docs/api/otel.md", '**Monday.** All 156 assertions pass. Total execution time: 45 '
+     'seconds. The Slack notification says "all green" and nobody thinks about it.\n'),
+    ("docs/api/retrieval-metrics.md", "| Small K (3-5) | Strict -- tests if the retriever "
+     "surfaces the right docs quickly. Useful for user-facing search where nobody scrolls past "
+     "page 1. |\n"),
+    ("docs/guides/adopter-migration.md", "similarity is `>= threshold`. Earlier versions used "
+     "the median mate similarity\nas the threshold, so the reported FAR described a threshold "
+     "nobody had deployed.\n"),
+    ("docs/guides/demo-script.md", '- **Null check (FAIL):** Point at the FAIL badge. "One '
+     "null in the age column. In production, this crashes your feature engineering pipeline "
+     'silently -- or worse, it fills in a default value and nobody notices."\n'),
+    ("docs/guides/demo-script.md", "- If Python itself fails: open "
+     "`demo/demo-output-backup.txt` and walk through the saved output. Say: \"Let me show you "
+     'the output from my last run." Nobody will care.\n'),
+    ("docs/guides/playwright-integration.md", "```bash\n# All tests\npytest tests/e2e/\n\n"
+     "# Only ML quality tests\npytest tests/e2e/ -m ml_model\n```\n"),
+    ("src/mltk/domains/llm/mcp.py", "    When ``server`` is provided, only tool calls from "
+     "that server are\n    considered -- calls to other servers are filtered out before\n"),
+    ("src/mltk/domains/llm/unicode_attacks.py", "        justified by its neighbours, never "
+     "by itself.  A token whose line\n        holds no other letters (a bare token, or one "
+     "alone on its line) has no\n        context at all and returns False.\n"),
+    ("demo/run_demo.py", '    # TALK: "Nobody tested for this. Not unit tests, not\n'
+     '    #        integration tests. mltk catches it in one line."\n    print(\n'
+     '        f"\\n  {_BOLD}{_YELLOW}Nobody tested for this."\n'
+     '        f" mltk catches it.{_RESET}"\n'),
+    ("src/mltk/integrations/sagemaker_pipeline.py", 'registry still holds the last "good" '
+     "model, your serving endpoint still\nruns the old version, and nobody notices until the "
+     "next manual check.\n"),
+    ("docs/api/pii-ner.md", 'The first call to `method="ner"` or `method="hybrid"`\n'
+     "triggers a spaCy model download (`en_core_web_lg`,\n"),
+    ("docs/api/yaml-tests.md", "2. `func(**params)` -- if the first call raises `TypeError` "
+     "(no `df` parameter), the runner retries with only the YAML params.\n"),
+    ("docs/api/example.md", "The first tool call in the trace must be `search`, and the "
+     "only tool the agent may call afterwards is `read_file`.\n"),
+    # Integration docs that name Phoenix, Langfuse, Datadog, MLflow and W&B.
+    ("docs/api/observability.md", "| Name | Type | Default | Description |\n"
+     "|------|------|---------|-------------|\n"
+     '| `name` | `str` | `"mltk"` | Human-readable evaluator name shown in the Phoenix '
+     "Evaluations tab. |\n"
+     '| `score_key` | `str` | `"passed"` | Key name for the numeric score in the returned '
+     'dict. Phoenix expects `"score"` by default, but some custom dashboards use different '
+     "keys. |\n"),
+    ("docs/api/observability.md", "| Name | Type | Default | Description |\n"
+     "|------|------|---------|-------------|\n"
+     '| `endpoint` | `str` | `"http://localhost:6006/v1/traces"` | Phoenix OTLP HTTP endpoint. '
+     "Change if Phoenix runs on a non-default port or remote host. |\n"),
+    ("docs/api/observability.md", "| Attribute added | Value | Why |\n"
+     "|-----------------|-------|-----|\n"
+     '| `openinference.span.kind` | `"EVALUATION"` | Phoenix routes span to Evaluations view |\n'
+     "| `eval.name` | Assertion name | Shows evaluator name in Phoenix table |\n"
+     "| `eval.score` | `1.0` or `0.0` | Numeric pass/fail for Phoenix scoring UI |\n"),
+    ("docs/api/observability.md", "| Integration | Install command | Adds |\n"
+     "|-------------|----------------|------|\n"
+     "| Phoenix adapter | `pip install mlspec[phoenix]` | `arize-phoenix-otel`, "
+     "`arize-phoenix-evals` |\n"
+     "| Langfuse adapter | `pip install mlspec[langfuse]` | `langfuse>=4.0` |\n"
+     "| Both | `pip install mlspec[phoenix,langfuse]` | All of the above |\n"),
+    ("docs/api/otel.md", "| Option | Considered? | Why not? |\n"
+     "|--------|:-----------:|----------|\n"
+     "| **OpenTelemetry** | **Chosen** | Vendor-neutral standard, works with ANY backend "
+     "(Jaeger, Grafana, Datadog), no lock-in |\n"
+     "| Datadog SDK | Rejected | Vendor lock-in, paid service required, heavy dependency |\n"),
+    ("docs/api/domain-overview.md", "| [Observability](#observability) | 1 | "
+     "`mltk.integrations.trace_quality` | Trace quality CI gate (Phoenix/Langfuse) |\n"),
+    ("docs/index.md", "| Integrations | 16 (GitHub, Slack, Jira, MLflow, Linear, Asana, "
+     "Prometheus, W&B, DVC, Kubeflow, SageMaker, Grafana, OpenTelemetry, Phoenix, Langfuse, "
+     "VS Code) |\n"),
+    # Factual name mappings and attributions.
+    ("docs/api/drift-advanced.md", "### Wasserstein (`method=\"wasserstein\"`)\nProportional "
+     "to mean shift magnitude. Evidently's default for numeric features when n>1000.\n"),
+    ("src/mltk/data/drift.py", "- Jensen-Shannon: symmetric, bounded [0,1], Evidently's "
+     "default for categorical\n- Wasserstein: proportional to mean shift, Evidently's default "
+     "for numeric n>1000\n"),
+    ("docs/api/data-drift.md", "| Method | Best for | Strengths | Weaknesses |\n"
+     "|--------|----------|-----------|------------|\n"
+     "| **KS** | Continuous numeric | Non-parametric, no binning needed | Only univariate |\n"
+     "| **JS** | Categorical (Evidently default) | Symmetric, bounded [0,1], handles zeros "
+     "better than KL | Requires binning for continuous data |\n"),
+    ("docs/api/assertion-index.md", "| 107 | `assert_ragas_score` | `mltk.domains.llm.ragas` "
+     "| Verify composite RAGAS score (average of faithfulness, answer relevancy, context "
+     "precision, recall) | v0.6.0 |\n"),
+    ("docs/api/rag-evaluation.md", "| Symptom | Failing layer | Root cause |\n"
+     "|---------|--------------|------------|\n"
+     "| Low RAGAS score, low nDCG/MRR | Retriever | Embedding model degraded, index stale, "
+     "chunking strategy wrong |\n"
+     "| Good RAGAS score, low summary coverage | Summarization | LLM omitting key details — "
+     "check max_tokens, prompt instructions |\n"),
+    ("docs/api/rag-evaluation.md", "RAG systems combine a retriever (context fetch) and a "
+     "generator (LLM). Failures can occur at either stage. mltk covers the five canonical "
+     "RAGAS metrics using a keyword-overlap approximation that runs without an LLM judge.\n"),
+    ("docs/api/llm.md", "    This is a smoke test with 33 built-in payloads, not "
+     "comprehensive security testing. For thorough red-teaming, use dedicated tools like "
+     "[Garak](https://github.com/leondz/garak) or "
+     "[Promptfoo](https://github.com/promptfoo/promptfoo).\n"),
+    ("src/mltk/eval/scorers.py", "Architecture note: Inspired by UK AISI Inspect AI's "
+     "scorer design and\nBraintrust's clean ``(input, output, expected) -> Score`` pattern.\n"),
+    ("src/mltk/domains/llm/red_team/session.py", "conversation control and three built-in "
+     "attack chains derived\nfrom published research (Crescendo, GOAT, PyRIT).\n"),
+    ("docs/api/example.md", "| RAGAS metric | mltk assertion |\n|---|---|\n"
+     "| `faithfulness` | `assert_faithfulness` |\n"
+     "| `context_precision` | `assert_context_precision` |\n"),
+    # Timing that is configuration, not a performance claim.
+    ("docs/api/example.md", "| Parameter | Default | Description |\n|---|---|---|\n"
+     "| `timeout` | `30s` | Per-request timeout |\n| `retry_after` | `5s` | Back-off |\n"),
+    ("docs/api/github-app.md", "Private Key (.pem) + App ID --> JWT (valid ~10 min)\n"),
+    ("docs/api/inference-throughput.md", "| Parameter | Type | Default | Description |\n"
+     "|---|---|---|---|\n| `duration` | `float` | `5.0` | Test duration in seconds |\n"),
+    ("docs/api/portal-scheduler.md", "| Use case | Interval | Why |\n|---|---|---|\n"
+     "| Monitoring display | 60s | Low overhead for wall-mounted screens |\n"),
+    ("docs/api/pii-ner.md", "| Method | Approximate RAM |\n|---|---|\n"
+     "| `regex` | Negligible |\n| `ner` | ~500 MB (spaCy model) |\n"),
+    ("docs/api/example.md", "Set a 30 s timeout per request and retry after 5 s.\n"),
+    ("docs/api/observability.md", "Phoenix renders 4K screenshots of each span.\n"),
+    ("docs/guides/demo-script.md", '### Beat 6: "The Full Picture" (~1 min)\n'),
+    ("docs/api/s72-enhancements.md", "- O(n^2) in sample count (kernel matrix computation)\n"),
+]
+
+
+@pytest.mark.parametrize(("path", "text"), MUST_PASS)
+def test_look_alikes_pass(path, text, tmp_path):
+    assert scan(text, tmp_path, path) == []
+
+
+def test_mapping_table_mirror_with_tool_as_compared_column_fails(tmp_path):
+    """A table that sets the other tool beside mltk as a column is a comparison."""
+    text = ("| Metric | mltk | RAGAS |\n|---|---|---|\n"
+            "| faithfulness | `assert_faithfulness` | `faithfulness` |\n")
+    assert rules_by_line(scan(text, tmp_path)) == {(1, TABLE)}
+
+
+@pytest.mark.parametrize(("path", "passing"), [
+    ("docs/api/eu-ai-act.md", "| Article | Requirement | mltk Assertions |\n|---|---|---|\n"
+     "| Art. 10 | Data governance | `assert_no_nulls`, `assert_schema` |\n"),
+    ("docs/index.md", "| What you get | Without mltk |\n|---|---|\n"
+     "| `assert_no_nulls(df)` catches missing labels before training | Silent model "
+     "degradation |\n"),
+    ("docs/api/pii-ner.md", "| Presidio Entity | mltk PiiMatch.type | Example |\n"
+     "|---|---|---|\n| `PERSON` | `person_name` | John Smith |\n"),
+])
+def test_mltk_mapping_columns_pass_but_verdicts_beside_mltk_fail(path, passing, tmp_path):
+    """Any tool, listed or not, gets a comparison finding once it has verdicts."""
+    assert scan(passing, tmp_path, path) == []
+    failing = ("| Feature | SomeTool | **mltk** |\n|---|---|---|\n"
+               "| Quality gates | No | **Yes** |\n")
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, TABLE)}
+
+
+def test_method_speed_column_passes_but_verdict_with_note_fails(tmp_path):
+    """Fast/Slower guidance between mltk methods is not a claim about another tool."""
+    passing = ("| Method | Dependencies | Speed |\n|---|---|---|\n"
+               '| `"token"` | None (built-in) | Fast |\n'
+               '| `"embedding"` | `sentence-transformers` | Slower |\n')
+    assert scan(passing, tmp_path, "docs/api/llm.md") == []
+    failing = ("| Aspect | ROUGE | mltk summarization |\n|---|---|---|\n"
+               "| Reference needed? | Yes (gold reference summary) | No |\n")
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, TABLE)}
+
+
+def test_tables_without_outer_pipes_are_tables(tmp_path):
+    """GFM tables may omit the leading and trailing pipe; both rules still apply."""
+    failing = "Feature | SomeTool | mltk\n--- | --- | ---\nQuality gates | No | Yes\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, TABLE)}
+    timing = "Pairs | lexical | nli\n--- | --- | ---\n10 | <1ms | ~5s\n"
+    assert rules_by_line(scan(timing, tmp_path)) == {(3, SPEED)}
+    mapping = "RAGAS metric | mltk assertion\n--- | ---\nfaithfulness | `assert_faithfulness`\n"
+    assert scan(mapping, tmp_path) == []
+    first_column = "| Time | Method |\n|---|---|\n| ~50ms | lexical |\n"
+    assert rules_by_line(scan(first_column, tmp_path)) == {(3, SPEED)}
+    shell = "```bash\ncat results.txt | grep FAIL\npytest -q | tail -1\n```\n"
+    assert scan(shell, tmp_path) == []
+
+
+def test_plain_nobody_passes_but_verdict_cell_fails(tmp_path):
+    """Mirror of the "nobody" look-alikes: in a compared column it is a verdict."""
+    text = ("| Capability | Evidently | mltk |\n|---|---|---|\n"
+            "| Streaming drift | Nobody | Yes |\n")
+    assert (1, TABLE) in rules_by_line(scan(text, tmp_path))
+
+
+def test_nobody_notices_passes_but_nobody_validates_fails(tmp_path):
+    """The "nobody" look-alikes in MUST_PASS are narrative; this one is about tools."""
+    failing = "Agents call tools, and nobody validates the arguments against the schema.\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COMPETITIVE)}
+
+
+def test_first_tool_call_passes_but_first_tool_fails(tmp_path):
+    passing = "The first tool call must be `search`.\n"
+    failing = "mltk is the first tool that validates MCP tool calls.\n"
+    assert scan(passing, tmp_path) == []
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COMPETITIVE)}
+
+
+def test_competitor_attribution_passes_but_count_fails(tmp_path):
+    passing = "The scorer design is inspired by Inspect AI.\n"
+    failing = "Inspect AI ships 40 scorers.\n"
+    assert scan(passing, tmp_path) == []
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COUNT)}
+
+
+def test_competitor_setting_passes_but_negative_claim_fails(tmp_path):
+    passing = "Evidently's default for numeric features is Wasserstein.\n"
+    failing = "Evidently does not support streaming drift.\n"
+    assert scan(passing, tmp_path) == []
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COMPETITIVE)}
+
+
+@pytest.mark.parametrize(("path", "passing"), [
+    ("docs/api/kubeflow.md", "There are two distinct approaches to testing Kubeflow pipelines. "
+     "They are complementary, not competing.\n"),
+    ("docs/api/observability.md", "The adapters let mltk assertions appear *inside* Phoenix "
+     "or\nLangfuse rather than competing with them.\n"),
+    ("docs/guides/adopter-migration.md", "label such as `**Score:** 4.5` are accepted. "
+     "Run-on numbers such as `4.5.6`,\ncompeting score expressions, and mismatched fraction "
+     "scales still error.\n"),
+    ("src/mltk/domains/llm/unicode_attacks.py", "    so Vietnamese, Polish or Turkish prose "
+     "reads as Latin context rather than\n    as a competing script.\n"),
+])
+def test_plain_competing_passes_but_competing_tools_fail(path, passing, tmp_path):
+    assert scan(passing, tmp_path, path) == []
+    failing = "Agents using competing frameworks must write Python scripts.\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COMPETITIVE)}
+
+
+def test_competitors_file_name_passes_but_competitors_word_fails(tmp_path):
+    passing = "Research brief: `docs/research/eval-pipeline-competitors.md`\n"
+    assert scan(passing, tmp_path, "docs/api/eval-pipeline.md") == []
+    failing = "The eval pipeline is compared against competitors below.\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COMPETITIVE)}
+
+
+def test_all_three_frameworks_passes_but_all_three_competitors_fail(tmp_path):
+    passing = "# Check all three frameworks\nhipaa = assert_hipaa_coverage(results)\n"
+    assert scan(passing, tmp_path, "docs/api/hipaa-custom.md") == []
+    failing = "All three competitors require an LLM API call.\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COMPETITIVE)}
+
+
+def test_tool_never_sees_passes_but_tool_lacks_fails(tmp_path):
+    passing = ("Any other exception is also caught and mapped to `0.0` so Phoenix never "
+               "sees an unhandled error.\n")
+    assert scan(passing, tmp_path, "docs/api/observability.md") == []
+    failing = "Phoenix lacks pytest-native span assertions.\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COMPETITIVE)}
+
+
+def test_unique_call_passes_but_unique_verdict_fails(tmp_path):
+    passing = "            unique = np.unique(y)\n            if len(unique) <= 20:\n"
+    assert scan(passing, tmp_path, "src/mltk/scan/engine.py") == []
+    failing = "Per-category thresholds: Yes (unique).\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COMPETITIVE)}
+
+
+def test_latency_budget_passes_but_latency_claim_fails(tmp_path):
+    passing = '    """Single prediction must complete in < 100ms.\n'
+    assert scan(passing, tmp_path, "docs/getting-started.md") == []
+    failing = "mltk span assertions run in 0 ms with zero infrastructure.\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, SPEED)}
+
+
+def test_count_far_from_tool_name_passes_but_adjacent_count_fails(tmp_path):
+    passing = ("Capabilities include red team security testing (4 assertions with 440+ attack "
+               "variants), observability adapters (Phoenix/Langfuse with "
+               "`assert_trace_quality` CI gate), synthetic QA generation, MCP agent evaluation "
+               "(5 assertions), and NER-based PII detection.\n")
+    assert scan(passing, tmp_path, "docs/index.md") == []
+    failing = "Observability adapters (Phoenix ships 30 evaluators) and more.\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COUNT)}
+
+
+def test_suffixed_number_passes_but_suffixed_count_fails(tmp_path):
+    passing = "Phoenix renders 4K screenshots of each span.\n"
+    failing = "DeepEval has 8.6K GitHub stars.\n"
+    assert scan(passing, tmp_path) == []
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, COUNT)}
+
+
+def test_validity_window_passes_but_rate_and_single_timing_cell_fail(tmp_path):
+    assert scan("The token is valid ~10 min.\n", tmp_path) == []
+    assert rules_by_line(scan("Embedding takes ~14ms per pair.\n", tmp_path)) == {(1, SPEED)}
+    table = "| Method | Speed |\n|---|---|\n| `embedding` | ~14ms/pair |\n"
+    assert rules_by_line(scan(table, tmp_path)) == {(3, SPEED)}
+    assert len(scan(table, tmp_path)) == 1  # one finding per row, not one per rule
+
+
+@pytest.mark.parametrize(("path", "passing"), [
+    ("docs/api/otel.md", "4. Notice the total time jumped from 45s to 180s but have no idea "
+     "which assertion got slower.\n"),
+    ("docs/api/otel.md", "- **Creeping latency.** An assertion that passed for 90 days but "
+     "gradually increased from 2s to 8s.\n"),
+    ("docs/guides/devops-guide.md", "| Marker | Speed | Trigger |\n|---|---|---|\n"
+     "| `ml_smoke` | < 2 min | Every commit |\n| `ml_slow` | > 30 min | Nightly only |\n"),
+    ("src/mltk/core/suite.py", "        duration_ms: Wall-clock time for the entire run in "
+     "milliseconds.\n"),
+])
+def test_example_figures_and_budgets_pass_but_estimates_fail(path, passing, tmp_path):
+    assert scan(passing, tmp_path, path) == []
+    for failing in ("Caching cuts scan time from ~30s to <5s.\n",
+                    "No LLM calls, so the gate runs in milliseconds.\n",
+                    "| Texts | regex | ner |\n|---|---|---|\n| 10 | <10ms | ~0.5-1s |\n"):
+        assert {rule for _, rule in rules_by_line(scan(failing, tmp_path))} == {SPEED}
+
+
+def test_config_duration_passes_but_timing_row_fails(tmp_path):
+    passing = "| Setting | Value |\n|---|---|\n| `timeout` | `30s` |\n"
+    failing = "| Pairs | lexical | nli |\n|---|---|---|\n| 10 | <1ms | ~5s |\n"
+    assert scan(passing, tmp_path) == []
+    assert rules_by_line(scan(failing, tmp_path)) == {(3, SPEED)}
+
+
+# ---------------------------------------------------------------------------
+# Pass conditions: a recorded result for speed, a dated source for the rest
+# ---------------------------------------------------------------------------
+
+def make_results(root, name="run.json"):
+    results = root / "benchmarks" / "results"
+    results.mkdir(parents=True, exist_ok=True)
+    (results / name).write_text("{}", encoding="utf-8")
+
+
+def test_speed_claim_without_link_fails(tmp_path):
+    findings = scan("The Rust backend is 50x faster on 1M floats.\n", tmp_path)
+    assert rules_by_line(findings) == {(1, SPEED)}
+
+
+def test_speed_claim_linking_missing_results_fails(tmp_path):
+    text = f"The Rust backend is 50x faster on 1M floats ([run]({RESULTS_URL})).\n"
+    assert rules_by_line(scan(text, tmp_path)) == {(1, SPEED)}
+
+
+def test_speed_claim_linking_existing_results_passes(tmp_path):
+    make_results(tmp_path)
+    text = f"The Rust backend is 50x faster on 1M floats ([run]({RESULTS_URL})).\n"
+    assert scan(text, tmp_path) == []
+
+
+@pytest.mark.parametrize("link", [
+    "https://github.com/Liorrr/mltk/blob/v0.18.0/benchmarks/results/run.json",
+    "https://github.com/Liorrr/mltk/blob/feat/bench-harness/benchmarks/results/run.json",
+    "../../benchmarks/results/run.json",
+    "benchmarks/results/run.json",
+])
+def test_speed_claim_accepts_any_ref_and_relative_links(link, tmp_path):
+    make_results(tmp_path)
+    assert scan(f"KS runs 3x faster ([run]({link})).\n", tmp_path) == []
+
+
+@pytest.mark.parametrize("link", [
+    "https://github.com/someone/fork/blob/master/benchmarks/results/run.json",
+    "https://github.com/Liorrr/mltk/blob/master/benchmarks/README.md",
+    "https://example.com/benchmarks/results/run.json",
+    "https://example.com/?x=benchmarks/results/run.json",
+    "https://example.com/#benchmarks/results/run.json",
+    "https://github.com/Liorrr/mltk/blob/master/x?y=/benchmarks/results/run.json",
+    "https://github.com/Liorrr/mltk/blob/../../benchmarks/results/run.json",
+    "https://github.com/Liorrr/mltk/blob/master/./benchmarks/results/run.json",
+])
+def test_speed_claim_rejects_links_that_are_not_mltk_results(link, tmp_path):
+    make_results(tmp_path)
+    assert rules_by_line(scan(f"KS runs 3x faster ([run]({link})).\n", tmp_path)) == {
+        (1, SPEED)}
+
+
+def test_speed_link_in_wrapped_paragraph_covers_the_claim(tmp_path):
+    make_results(tmp_path)
+    text = f"On 1M floats the Rust KS test runs 3.1x faster\nthan scipy ([run]({RESULTS_URL})).\n"
+    assert scan(text, tmp_path) == []
+
+
+def test_timing_table_passes_with_results_caption(tmp_path):
+    make_results(tmp_path)
+    text = ("| Pairs | lexical | nli |\n|---|---|---|\n| 10 | <1ms | ~5s |\n\n"
+            f"Timings: [run]({RESULTS_URL}).\n")
+    assert scan(text, tmp_path) == []
+
+
+SOURCE = "([docs](https://example.com/docs)) (checked 2026-11-30)"
+
+
+def test_competitive_claim_without_source_fails(tmp_path):
+    assert rules_by_line(scan("No other tool ships these.\n", tmp_path)) == {
+        (1, COMPETITIVE)}
+
+
+def test_competitive_claim_with_dated_source_passes(tmp_path):
+    assert scan(f"No other tool ships these {SOURCE}.\n", tmp_path) == []
+
+
+def test_dated_source_for_today_passes(tmp_path):
+    text = "No other tool ships these ([docs](https://example.com/docs)) (checked 2026-12-01).\n"
+    assert scan(text, tmp_path) == []
+
+
+@pytest.mark.parametrize("evidence", [
+    "([docs](https://example.com/docs))",  # link, no date
+    "(checked 2026-11-30)",  # date, no link
+    "([docs](https://example.com/docs)) (checked 2026-12-31)",  # in the future
+    "([docs](https://example.com/docs)) (checked 2026-12-02)",  # tomorrow
+    "([docs](https://example.com/docs)) (checked 2026-13-40)",  # not a date
+    "([docs](https://example.com/docs)) (2026-11-30)",  # no "checked"
+])
+def test_competitive_claim_with_incomplete_source_fails(evidence, tmp_path):
+    findings = scan(f"No other tool ships these {evidence}.\n", tmp_path)
+    assert rules_by_line(findings) == {(1, COMPETITIVE)}
+
+
+@pytest.mark.parametrize(("utc_hour", "expected"), [
+    (9, date(2026, 12, 1)),
+    (11, date(2026, 12, 2)),
+])
+def test_default_today_is_the_date_in_the_earliest_time_zone(utc_hour, expected, monkeypatch):
+    """A date already reached at UTC+14 is not in the future; one not reached yet is."""
+    from datetime import datetime, timezone
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 1, utc_hour, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(check_claims, "datetime", Clock)
+    assert check_claims.latest_date() == expected
+
+
+def test_comparison_table_passes_with_dated_source_caption(tmp_path):
+    text = ("| Capability | DeepEval | mltk |\n|---|---|---|\n| JSON Schema | No | Yes |\n\n"
+            "Sources: [DeepEval docs](https://example.com/deepeval) (checked 2026-11-30).\n")
+    assert scan(text, tmp_path) == []
+
+
+def test_comparison_table_passes_when_every_row_is_sourced(tmp_path):
+    source = "([docs](https://example.com/deepeval)) (checked 2026-11-30)"
+    every = ("| Capability | DeepEval | mltk |\n|---|---|---|\n"
+             f"| JSON Schema | No {source} | Yes |\n| Offline | No {source} | Yes |\n")
+    assert scan(every, tmp_path) == []
+    one = ("| Capability | DeepEval | mltk |\n|---|---|---|\n"
+           f"| JSON Schema | No {source} | Yes |\n| Offline | No | Yes |\n")
+    assert rules_by_line(scan(one, tmp_path)) == {(1, TABLE)}
+
+
+def test_comparison_table_caption_must_follow_the_table(tmp_path):
+    text = ("Sources: [DeepEval docs](https://example.com/deepeval) (checked 2026-11-30).\n\n"
+            "| Capability | DeepEval | mltk |\n|---|---|---|\n| JSON Schema | No | Yes |\n")
+    assert rules_by_line(scan(text, tmp_path)) == {(3, TABLE)}
+
+
+def test_speed_results_link_does_not_source_a_competitive_claim(tmp_path):
+    make_results(tmp_path)
+    text = f"No other tool ships these ([run]({RESULTS_URL})).\n"
+    assert rules_by_line(scan(text, tmp_path)) == {(1, COMPETITIVE)}
+
+
+# ---------------------------------------------------------------------------
+# Scope, reporting and the CLI
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("path", "expected"), [
+    ("README.md", True),
+    ("CHANGELOG.md", True),
+    ("charts/mltk/README.md", True),
+    ("docs/index.md", True),
+    ("docs/api/data-drift.md", True),
+    ("docs/research/competitors.md", False),
+    ("src/mltk/domains/llm/bertscore.py", True),
+    ("demo/run_demo.py", True),
+    ("tests/test_scan/test_x.py", False),
+    ("scripts/tests/fixtures/claims/readme_behavioral.md", False),
+    ("BACKLOG.md", False),
+    ("benchmarks/README.md", False),
+    ("src/mltk/report/templates/report.html", False),
+])
+def test_scope(path, expected):
+    assert check_claims.in_scope(path) is expected
+
+
+def test_changelog_only_unreleased_section_is_checked(tmp_path):
+    text = ("# Changelog\n\n## [Unreleased]\n\n### Changed\n\n- KS is 50x faster now.\n\n"
+            "## [0.18.0] - 2026-11-16\n\n- First-mover behavioral assertions.\n")
+    findings = scan(text, tmp_path, "CHANGELOG.md")
+    assert rules_by_line(findings) == {(7, SPEED)}
+
+
+def test_finding_reports_path_line_rule_and_excerpt(tmp_path):
+    text = "Intro line.\n\nThe backend is\nblazing fast and 50x faster.\n"
+    findings = scan(text, tmp_path, "docs/api/x.md")
+    assert [(f.path, f.line, f.rule) for f in findings] == [("docs/api/x.md", 4, SPEED)] * 2
+    assert all("faster" in f.excerpt or "fast" in f.excerpt for f in findings)
+    assert str(findings[0]).startswith("docs/api/x.md:4: speed:")
+
+
+def test_main_exit_codes_and_output(tmp_path, capsys):
+    (tmp_path / "docs").mkdir()
+    bad = tmp_path / "docs" / "bad.md"
+    bad.write_text("Results ✓: no other tool ships this.\n", encoding="utf-8")
+    good = tmp_path / "docs" / "good.md"
+    good.write_text("mltk ships this ✓.\n", encoding="utf-8")
+    assert check_claims.main(["--root", str(tmp_path), "docs/good.md"]) == 0
+    assert check_claims.main(["--root", str(tmp_path), "docs/bad.md", "docs/good.md"]) == 1
+    out = capsys.readouterr().out
+    assert "docs/bad.md:1: competitive:" in out
+    assert "docs/good.md" not in out.split("docs/bad.md:1")[1]
+
+
+def test_main_outside_a_git_checkout_fails_clearly(tmp_path, capsys, monkeypatch):
+    def no_git(*args, **kwargs):
+        raise check_claims.subprocess.CalledProcessError(128, args[0])
+
+    monkeypatch.setattr(check_claims.subprocess, "run", no_git)
+    assert check_claims.main(["--root", str(tmp_path)]) == 2
+    assert "cannot list the tracked files" in capsys.readouterr().out
+
+
+def test_main_fails_clearly_on_undecodable_git_output(tmp_path, capsys, monkeypatch):
+    """Fail closed: a path that cannot be decoded must not be skipped silently."""
+    def raw_bytes(*args, **kwargs):
+        return check_claims.subprocess.CompletedProcess(args[0], 0, stdout=b"docs/\xff.md\0")
+
+    monkeypatch.setattr(check_claims.subprocess, "run", raw_bytes)
+    assert check_claims.main(["--root", str(tmp_path)]) == 2
+    assert "cannot list the tracked files" in capsys.readouterr().out
+
+
+def test_repo_scan_lists_tracked_files_in_scope():
+    files = check_claims.files_in_scope(check_claims.ROOT)
+    assert "README.md" in files
+    assert "docs/index.md" in files
+    assert "demo/run_demo.py" in files
+    assert not any(name.startswith(("tests/", "docs/research/", "scripts/")) for name in files)
+
+
+def test_real_repository_is_clean():
+    findings = check_claims.scan_repo(check_claims.ROOT)
+    assert findings == [], "\n" + "\n".join(map(str, findings))

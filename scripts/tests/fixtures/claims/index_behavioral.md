@@ -1,0 +1,1 @@
+Paraphrase invariance, format invariance, output stability, semantic equivalence, directional expectation, retrieval consistency -- 6 assertions that catch models memorizing phrasing instead of learning concepts. Multi-method evaluation (token F1, embedding, NLI, LLM-as-Judge). No other tool ships these as pytest assertions.

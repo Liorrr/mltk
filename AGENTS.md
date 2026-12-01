@@ -103,6 +103,12 @@ below; this section does not grant commit/push permission.
 7. **`docs/` is published verbatim** to the public docs site by mkdocs —
    never put internal notes, specs, plans, or workflow documentation
    there. Product documentation only.
+8. **No unbacked speed or comparison claims** in the README, `docs/`,
+   `src/` or `demo/`: no "Nx faster" without a linked
+   `benchmarks/results/*.json` run, and no "no other tool" or
+   competitor verdicts without a dated source. `python
+   scripts/check_claims.py` enforces it in CI; describe what mltk does
+   instead.
 
 ## Worker Report (required)
 

@@ -1,0 +1,533 @@
+"""Fail on unbacked performance and comparison claims in published text.
+
+Scope (tracked files only, so local runs match CI):
+  README.md (also the PyPI long description), charts/mltk/README.md, every
+  mkdocs-published docs/**/*.md except the gitignored docs/research/, the
+  [Unreleased] section of CHANGELOG.md (it becomes the GitHub Release notes),
+  and src/**/*.py plus demo/**/*.py (docstrings, comments, printed strings).
+  Released CHANGELOG sections are a historical record and are not checked.
+
+Rules:
+  speed             "50x faster", "10-100x speedup", "faster than", "under a
+                    second", "runs in 0 ms", "~14ms per pair", "from ~30s to
+                    <5s", and approximate timings in table cells ("~50ms").
+  competitive       "no other ... tool", "competitors", "first-mover", "the
+                    only ... library that ...", "<tool> cannot/lacks/does not".
+  comparison-table  a Markdown table that sets another tool beside mltk, has a
+                    "competitor" column, or gives another tool Yes/No verdicts.
+  competitor-count  another tool named next to a count ("DeepEval has ~50
+                    metrics").
+
+How a claim passes:
+  speed: the same paragraph, table row or table caption links a recorded run
+      that exists in the repository, either as
+      https://github.com/Liorrr/mltk/blob/<ref>/benchmarks/results/<file>.json
+      or as a relative .../benchmarks/results/<file>.json.
+  everything else: the same paragraph, row or caption carries a source link
+      plus "(checked YYYY-MM-DD)" for a date that is not in the future.
+  A table caption is the paragraph directly after the table.
+
+There is no exemption list and no inline opt-out. A false positive is fixed by
+narrowing a rule, together with a test that the real claim of the same shape
+still fails (scripts/tests/test_check_claims.py).
+"""
+from __future__ import annotations
+
+import argparse
+import bisect
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[1]
+RESULTS_DIR = "benchmarks/results"
+
+SPEED = "speed"
+COMPETITIVE = "competitive"
+TABLE = "comparison-table"
+COUNT = "competitor-count"
+
+# Other testing, evaluation and observability tools that the docs have compared
+# mltk against. Case-sensitive on purpose: "Evidently" the tool, not the adverb;
+# "HELM" the benchmark, not the Helm chart.
+COMPETITORS = (
+    "Great Expectations", "Deepchecks", "Evidently", "DeepEval", "Giskard",
+    "Arize Phoenix", "Phoenix", "Promptfoo", "Garak", "RAGAS", "Ragas", "NannyML",
+    "TruLens", "whylogs", "WhyLogs", "Whylogs", "Inspect AI", "Braintrust",
+    "LangSmith", "HELM", "PyRIT", "DeepTeam", "Kolena", "Langfuse", "Datadog",
+)
+_NAMES = "|".join(re.escape(name) for name in sorted(COMPETITORS, key=len, reverse=True))
+NAME = rf"\b(?:{_NAMES})\b"
+_NAME_RE = re.compile(NAME)
+
+_NOUN = (r"(?:tools?|toolkits?|frameworks?|librar(?:y|ies)|providers?|generators?"
+         r"|platforms?|products?|packages?|solutions?)")
+_UNITS = r"(?:µs|us|ms|milliseconds?|s|secs?|seconds?)"
+_TIME_UNITS = r"(?:µs|us|ms|milliseconds?|s|secs?|seconds?|min|mins|minutes?|h|hrs?|hours?)"
+
+_SPEED_RULES = [re.compile(pattern, re.IGNORECASE) for pattern in (
+    r"(?<![\w.])\d+(?:\.\d+)?\s*(?:[-–]\s*\d+(?:\.\d+)?\s*)?[x×]\s*"
+    r"(?:faster|quicker|slower|speed-?ups?)\b",
+    r"\b\d+(?:\.\d+)?\s+times\s+(?:faster|quicker|slower)\b",
+    r"\bspeed-?ups?\s+of\s+(?:up\s+to\s+)?~?\d",
+    r"\b(?:faster|quicker|slower)\s+than\b",
+    r"\bunder\s+a\s+second\b",
+    r"\bsub-?second\b",
+    r"\bfraction\s+of\s+a\s+second\b",
+    r"\borders?\s+of\s+magnitude\s+(?:faster|quicker|slower)\b",
+    r"\b(?:blazing(?:ly)?|lightning|super|ultra)[- ]fast\b",
+    r"\b(?:significantly|much|dramatically|substantially|considerably|vastly|far|way)"
+    r"\s+(?:faster|quicker|slower)\b",
+    # "runs in 0 ms" states a timing; "must complete in < 100ms" sets a budget.
+    rf"(?<!\bmust\s)(?<!\bshould\s)(?<!\bto\s)"
+    rf"\b(?:runs?|takes?|completes?|finish(?:es)?|executes?)\s+in\s+"
+    rf"(?:~|about\s+|under\s+|less\s+than\s+|<\s*)?\d+(?:\.\d+)?\s*{_UNITS}\b",
+    # A verb, not the noun: "for the entire run in milliseconds" is a field description.
+    r"\b(?:runs|completes|finishes|executes)\s+in\s+(?:micro|milli)seconds\b",
+    # A rate: "~14ms per pair", "~1s/pair", "14ms-per-pair".
+    rf"(?<![\w.])[~≈<]?\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*{_TIME_UNITS}"
+    r"\s*(?:/|-?\s*per[-\s]+)(?:pair|text|call|item|sample|row|request|query|document"
+    r"|chunk|evaluation|assertion|test|span)s?\b",
+    # A workload timing: "~2-4 seconds for 500 samples".
+    rf"(?<![\w.])[~≈]\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*{_TIME_UNITS}\s+"
+    r"(?:for|on|with)\s+[\d,.]+[KkMm]?\s+[a-z]",
+    # A before/after timing with an estimate: "from ~30s to <5s". A story with
+    # exact figures ("the total jumped from 45s to 180s") is an example, not a claim.
+    rf"\bfrom\s+[~≈<>]\s*\d+(?:\.\d+)?\s*{_TIME_UNITS}\s+to\s+[~≈<>]?\s*\d+(?:\.\d+)?"
+    rf"\s*{_TIME_UNITS}\b",
+    rf"\bfrom\s+\d+(?:\.\d+)?\s*{_TIME_UNITS}\s+to\s+[~≈<>]\s*\d+(?:\.\d+)?\s*{_TIME_UNITS}\b",
+)]
+
+_COMPETITIVE_RULES = [re.compile(pattern, re.IGNORECASE) for pattern in (
+    rf"\bno\s+(?:other|competing|existing|open[- ]source)\b(?:[\s-]+[\w-]+){{0,3}}?"
+    rf"[\s-]+{_NOUN}\b",
+    r"(?<![-/])\bcompetitors?\b(?![-./]\w)",  # not a file name like x-competitors.md
+    # Not bare "competing": "a competing script", "complementary, not competing".
+    r"\bcompeting\s+(?:tools?|toolkits?|frameworks?|librar(?:y|ies)|products?|platforms?"
+    r"|solutions?|vendors?)\b",
+    r"\bcompetitive\s+(?:comparison|advantage|position(?:ing)?|landscape|analysis|edge|gap)\b",
+    r"\bfirst[- ]movers?\b",
+    # "nobody validates/offers ..." describes the market; "nobody notices" does not.
+    r"\bnobody\s+(?:else\s+)?(?:validates|tests|offers|ships|provides|supports|covers)\b",
+    r"\bonly\s+provider\b",
+    r"\bunique\s+(?:position|contribution|selling|to\s+mltk)\b",
+    r"(?<![\w.])\(unique\)",  # "Yes (unique)", not len(unique)
+    rf"\b(?:mltk|this|we)(?:'s|'re|\s+is|\s+are|\s+was|\s+remains)\s+the\s+(?:first|only)"
+    rf"(?:\s+and\s+only)?\s+(?:[\w-]+\s+){{0,3}}?{_NOUN}\b(?!\s+calls?\b)",
+    rf"\bthe\s+(?:first|only)(?:\s+and\s+only)?\s+(?:[\w-]+\s+){{0,3}}?{_NOUN}\s+"
+    r"(?:where|that\s+(?:ships?|offers?|provides?|supports?|combines?|exposes?|validates?"
+    r"|tests?|integrates?|lets?|gives?|does|has|can)|to\s+(?:offer|ship|provide|support"
+    r"|combine|expose|validate|test|integrate|package)|shipping|offering|providing"
+    r"|supporting|combining|exposing)\b",
+    r"\bmltk\s+is\s+the\s+(?:first|only)\b",
+    rf"\bonly\s+[\w-]+(?:\s+[\w-]+){{0,2}}\s+in\s+any\s+(?:[\w-]+\s+){{0,2}}{_NOUN}\b",
+    # "all other platforms require", not "check all three (compliance) frameworks".
+    r"\ball\s+(?:other|the\s+other)\s+(?:[\w-]+\s+){0,2}?"
+    r"(?:competitors|tools|toolkits|frameworks|libraries|platforms|products|generators)\b",
+    r"\ball\s+(?:two|three|four|five|both)\s+competitors\b",
+)] + [re.compile(pattern) for pattern in (
+    # Another tool as the subject of a negative claim, or a "vs" comparison.
+    # Not "never": "so Phoenix never sees an unhandled error" describes mltk.
+    rf"{NAME}(?:'s)?(?:\s+[\w-]+){{0,3}}?\s+(?i:cannot|can't|can\s+not|lacks?|lacking"
+    r"|has\s+no|have\s+no|doesn't|does\s+not|don't|do\s+not|offers?\s+no"
+    r"|provides?\s+no|supports?\s+no)\b",
+    rf"(?i:\b(?:vs\.?|versus))\s+(?:the\s+)?{NAME}",
+    rf"{NAME}\s+(?i:vs\.?|versus)\b",
+)]
+
+_COUNT_NOUNS = (
+    r"(?:metrics?|plugins?|probes?|assertions?|tests?|checks?|expectations?|methods?"
+    r"|scorers?|evaluators?|attacks?|payloads?|scanners?|detectors?|integrations?"
+    r"|dependencies|stars?|downloads?|users?|contributors?|templates?|strategies"
+    r"|vulnerabilities|connectors?|calls?|features?|guardrails?)"
+)
+_COUNT_RE = re.compile(
+    rf"(?<![\w.\-/])[~≈]?\d[\d,]*(?:\.\d+)?[KkMm]?\+?\s+(?:[\w-]+\s+){{0,2}}?{_COUNT_NOUNS}\b",
+    re.IGNORECASE,
+)
+_COUNT_BEFORE = 20  # characters a count may start before the tool's name
+_COUNT_AFTER = 60  # characters a count may start after the tool's name
+
+_VERDICT_RE = re.compile(
+    r"^(?:yes|no|nobody|only|limited|partial|none|weak|✓|✗|✔|✘|✅|❌)"
+    r"(?:\s*(?:\(.*\)|[—–:;,-].*))?$",
+    re.IGNORECASE,
+)
+_DURATION_RE = re.compile(  # "~50ms", "<1ms", "~5-10s (model download)", "~14ms/pair"
+    rf"^[~<>≈≤]\s*\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?\s*{_TIME_UNITS}"
+    r"(?:\s*(?:/|per\s+)\w+)?(?:\s*\(.*\))?$",
+    re.IGNORECASE,
+)
+_SEPARATOR_CELL = re.compile(r"^:?-+:?$")
+_SEPARATOR_LINE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
+_COMPARE_HEADER = re.compile(r"\b(?:competitors?|who\s+leads)\b", re.IGNORECASE)
+_MLTK = re.compile(r"\bmltk\b", re.IGNORECASE)
+
+_RESULTS_LINK = re.compile(
+    # The absolute form: a ref of branch-name characters (no "?", "#" or "=") and no
+    # "." or ".." segments, so a query string or a dot path cannot smuggle the path
+    # in. The relative form must start a link target or a word, so
+    # "https://other.site/?x=benchmarks/results/a.json" fails.
+    r"(?:https://github\.com/Liorrr/mltk/blob/(?!\.+/)[\w.-]+(?:/(?!\.+/)[\w.-]+)*?/"
+    r"|(?:(?<=[\s(<\[\"'`])|^)(?:\.{1,2}/)*)"
+    rf"{RESULTS_DIR}/(?P<name>[\w.-]+\.json)(?![\w.-])",
+    re.IGNORECASE | re.MULTILINE,
+)
+_URL = re.compile(r"https?://[^\s)>\]]+")
+_CHECKED = re.compile(r"\(checked (\d{4}-\d{2}-\d{2})\)")
+
+_LEADING_MARKUP = re.compile(r"^\s*(?:(?:#+|>+|[-*+]|\d+[.)])\s+|#+(?=\S))*")
+_SENTENCE_END = re.compile(r"(?<=[.!?:;])\s+")
+_UNRELEASED = re.compile(r"^##\s*\[Unreleased\]", re.IGNORECASE)
+_RELEASE_HEADING = re.compile(r"^##\s*\[")
+
+
+@dataclass(frozen=True, order=True)
+class Finding:
+    path: str
+    line: int
+    rule: str
+    excerpt: str
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line}: {self.rule}: {self.excerpt}"
+
+
+@dataclass
+class _Unit:
+    lines: list[tuple[int, str]]
+    table: bool
+
+    @property
+    def first(self) -> int:
+        return self.lines[0][0]
+
+    @property
+    def last(self) -> int:
+        return self.lines[-1][0]
+
+    @property
+    def raw(self) -> str:
+        return "\n".join(text for _, text in self.lines)
+
+
+def in_scope(path: str) -> bool:
+    """Return True for a repository-relative POSIX path the gate checks."""
+    if path in {"README.md", "CHANGELOG.md", "charts/mltk/README.md"}:
+        return True
+    parts = PurePosixPath(path).parts
+    suffix = PurePosixPath(path).suffix
+    if parts[0] == "docs" and suffix == ".md":
+        return len(parts) < 3 or parts[1] != "research"
+    return parts[0] in {"src", "demo"} and suffix == ".py"
+
+
+def files_in_scope(root: Path) -> list[str]:
+    # Decode strictly: a path that cannot be decoded raises (UnicodeDecodeError)
+    # instead of being replaced and then skipped as a missing file.
+    output = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True,
+    ).stdout.decode("utf-8")
+    return sorted(
+        name for name in output.split("\0")
+        if name and in_scope(name) and (root / name).is_file()
+    )
+
+
+def _clean(line: str) -> str:
+    """Drop Markdown and comment markup that would split a phrase."""
+    line = _LEADING_MARKUP.sub("", line)
+    return re.sub(r"[*`]+", "", line).strip()
+
+
+def _cells(raw: str) -> list[str]:
+    text = raw.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if text.endswith("|"):
+        text = text[:-1]
+    return [cell.strip() for cell in text.split("|")]
+
+
+def _plain_cell(cell: str) -> str:
+    return re.sub(r"[*`]+", "", cell).replace("\ufe0f", "").strip()
+
+
+def _is_verdict(cell: str) -> bool:
+    text = _NAME_RE.sub("", _plain_cell(cell)).strip()
+    if text.startswith("(") and text.endswith(")"):  # "Promptfoo (partial)"
+        text = text[1:-1].strip()
+    return bool(_VERDICT_RE.match(text))
+
+
+def _results_linked(evidence: str, root: Path) -> bool:
+    return any(
+        (root / RESULTS_DIR / match.group("name")).is_file()
+        for match in _RESULTS_LINK.finditer(evidence)
+    )
+
+
+def latest_date() -> date:
+    """Today's date in the earliest time zone (UTC+14).
+
+    A source checked "today" by someone east of the CI runner is not in the
+    future, so the comparison uses the furthest-ahead calendar date on Earth.
+    """
+    return (datetime.now(timezone.utc) + timedelta(hours=14)).date()
+
+
+def _dated_source(evidence: str, today: date) -> bool:
+    if not _URL.search(evidence):
+        return False
+    for match in _CHECKED.finditer(evidence):
+        try:
+            checked = date.fromisoformat(match.group(1))
+        except ValueError:
+            continue
+        if checked <= today:
+            return True
+    return False
+
+
+def _backed(rule: str, evidence: str, root: Path, today: date) -> bool:
+    if rule == SPEED:
+        return _results_linked(evidence, root)
+    return _dated_source(evidence, today)
+
+
+def _table_lines(lines: list[str]) -> set[int]:
+    """Indexes of Markdown table rows, with or without the outer pipes (GFM)."""
+    rows: set[int] = set()
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("|"):
+            rows.add(index)
+        elif _SEPARATOR_LINE.match(line) and index and "|" in lines[index - 1]:
+            rows.update((index - 1, index))
+            following = index + 1
+            while following < len(lines) and lines[following].strip() and (
+                "|" in lines[following]
+            ):
+                rows.add(following)
+                following += 1
+    return rows
+
+
+def _units(lines: list[str], markdown: bool) -> list[_Unit]:
+    units: list[_Unit] = []
+    current: list[tuple[int, str]] = []
+    in_table = False
+    table_lines = _table_lines(lines) if markdown else set()
+    for number, raw in enumerate(lines, start=1):
+        if not raw.strip():
+            if current:
+                units.append(_Unit(current, in_table))
+            current = []
+            continue
+        row = number - 1 in table_lines
+        if current and row != in_table:
+            units.append(_Unit(current, in_table))
+            current = []
+        current.append((number, raw))
+        in_table = row
+    if current:
+        units.append(_Unit(current, in_table))
+    return units
+
+
+def _merge(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def _text_matches(text: str) -> list[tuple[int, int, str]]:
+    """Return (start, end, rule) for each speed, competitive and count match."""
+    found: list[tuple[int, int, str]] = []
+    for rule, patterns in ((SPEED, _SPEED_RULES), (COMPETITIVE, _COMPETITIVE_RULES)):
+        spans = [match.span() for pattern in patterns for match in pattern.finditer(text)]
+        found += [(start, end, rule) for start, end in _merge(spans)]
+    start = 0
+    for end_match in [*_SENTENCE_END.finditer(text), None]:
+        end = end_match.start() if end_match else len(text)
+        sentence = text[start:end]
+        counts = [match.start() for match in _COUNT_RE.finditer(sentence)]
+        for name in _NAME_RE.finditer(sentence):
+            # The count has to sit next to the name ("DeepEval has ~50 metrics",
+            # "All 7 DeepEval metrics"), not anywhere in a long list sentence.
+            if any(name.start() - _COUNT_BEFORE <= at <= name.end() + _COUNT_AFTER
+                   for at in counts):
+                found.append((start + name.start(), start + name.end(), COUNT))
+                break
+        start = end_match.end() if end_match else len(text)
+    return found
+
+
+def _scan_paragraph(unit: _Unit, report, root: Path, today: date) -> None:
+    pieces, starts, offset = [], [], 0
+    for number, raw in unit.lines:
+        cleaned = _clean(raw)
+        starts.append((offset, number))
+        pieces.append(cleaned)
+        offset += len(cleaned) + 1
+    text = " ".join(pieces)
+    offsets = [start for start, _ in starts]
+    for start, end, rule in _text_matches(text):
+        if not _backed(rule, unit.raw, root, today):
+            line = starts[bisect.bisect_right(offsets, start) - 1][1]
+            report(line, rule, text[start:end])
+
+
+def _scan_table(unit: _Unit, caption: str, report, root: Path, today: date) -> None:
+    rows = [(number, raw, _cells(raw)) for number, raw in unit.lines]
+    header = None
+    if len(rows) > 1 and rows[1][2] and all(
+        _SEPARATOR_CELL.match(cell) for cell in rows[1][2]
+    ):
+        header = rows[0]
+        body = rows[2:]
+    else:
+        body = rows
+    for number, raw, cells in rows:
+        evidence = f"{raw}\n{caption}"
+        text = " | ".join(_clean(cell) for cell in cells)
+        matches = _text_matches(text)
+        for start, end, rule in matches:
+            if not _backed(rule, evidence, root, today):
+                report(number, rule, text[start:end])
+        # An approximate timing ("~50ms") in a table cell is a measurement; one is
+        # enough. A bare bound ("< 2 min") is a budget unless the row also estimates.
+        timings = [_plain_cell(cell) for cell in cells if _DURATION_RE.match(_plain_cell(cell))]
+        timed = any(cell.startswith(("~", "≈")) for cell in timings)
+        already = any(rule == SPEED for _, _, rule in matches)
+        if timed and not already and not _backed(SPEED, evidence, root, today):
+            report(number, SPEED, text)
+
+    verdicts = any(_is_verdict(cell) for _, _, cells in body for cell in cells[1:])
+    compared = False
+    if header is not None:
+        columns = header[2]
+        named = [cell for cell in columns[1:] if _NAME_RE.search(cell)]
+        mltk_columns = {i for i, cell in enumerate(columns) if i and _MLTK.search(cell)}
+        other_columns = set(range(1, len(columns))) - mltk_columns
+        # mltk beside another column that gets Yes/No verdicts is a comparison,
+        # whatever the other tool is called.
+        verdicts_beside_mltk = bool(mltk_columns) and any(
+            _is_verdict(cells[i]) for _, _, cells in body for i in other_columns if i < len(cells)
+        )
+        compared = any(_COMPARE_HEADER.search(cell) for cell in columns) or bool(
+            named and (mltk_columns or len(named) >= 2 or verdicts)
+        ) or verdicts_beside_mltk
+    rows_compared = any(
+        _NAME_RE.search(cells[0]) and any(_is_verdict(cell) for cell in cells[1:])
+        for _, _, cells in body
+    )
+    if compared or rows_compared:
+        number, raw, cells = header or rows[0]
+        # Sourced by the caption (or header), or by every body row; one cited row
+        # does not back the verdicts in the others.
+        backed = _backed(TABLE, f"{raw}\n{caption}", root, today) or bool(body) and all(
+            _backed(TABLE, row_raw, root, today) for _, row_raw, _ in body
+        )
+        if not backed:
+            report(number, TABLE, " | ".join(_clean(cell) for cell in cells))
+
+
+def _unreleased_only(lines: list[str]) -> list[str]:
+    kept, inside = [], False
+    for line in lines:
+        if _RELEASE_HEADING.match(line):
+            inside = bool(_UNRELEASED.match(line))
+        kept.append(line if inside else "")
+    return kept
+
+
+def scan_text(text: str, path: str, root: Path, *, today: date | None = None) -> list[Finding]:
+    """Return the unbacked claims in one file's text; ``path`` is its repo path."""
+    today = today or latest_date()
+    lines = text.splitlines()
+    if path == "CHANGELOG.md":
+        lines = _unreleased_only(lines)
+    findings: list[Finding] = []
+
+    def report(line: int, rule: str, excerpt: str) -> None:
+        excerpt = " ".join(excerpt.split())
+        if len(excerpt) > 120:
+            excerpt = excerpt[:117] + "..."
+        findings.append(Finding(path, line, rule, excerpt))
+
+    units = _units(lines, markdown=path.endswith(".md"))
+    for index, unit in enumerate(units):
+        if unit.table:
+            following = units[index + 1] if index + 1 < len(units) else None
+            caption = ""
+            if following and not following.table and following.first <= unit.last + 2:
+                caption = following.raw
+            _scan_table(unit, caption, report, root, today)
+        else:
+            _scan_paragraph(unit, report, root, today)
+    return sorted(findings)
+
+
+def scan_file(root: Path, path: str, *, today: date | None = None) -> list[Finding]:
+    text = (root / path).read_text(encoding="utf-8")
+    return scan_text(text, PurePosixPath(Path(path).as_posix()).as_posix(), root, today=today)
+
+
+def scan_repo(root: Path, *, today: date | None = None) -> list[Finding]:
+    return [
+        finding
+        for path in files_in_scope(root)
+        for finding in scan_file(root, path, today=today)
+    ]
+
+
+HINT = """\
+How to pass:
+  speed             link a recorded run: https://github.com/Liorrr/mltk/blob/master/\
+benchmarks/results/<file>.json
+                    (the file must exist), or describe the mechanism without a number.
+  competitive,
+  comparison-table,
+  competitor-count  cite a source as [title](url) (checked YYYY-MM-DD) in the same
+                    paragraph, row or table caption, or state what mltk does instead.
+There is no exemption list; fix a false positive by narrowing the rule with a mirror test."""
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "paths", nargs="*", help="files relative to --root (default: every file in scope)",
+    )
+    parser.add_argument("--root", type=Path, default=ROOT, help="repository root")
+    args = parser.parse_args(argv)
+    root = args.root.resolve()
+    try:
+        sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
+    except (AttributeError, ValueError):
+        pass
+    try:
+        paths = args.paths or files_in_scope(root)
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError) as error:
+        print(f"check_claims: cannot list the tracked files under {root} ({error}). "
+              "Run it in a git checkout, or pass the files to check.")
+        return 2
+    findings = [finding for path in paths for finding in scan_file(root, path)]
+    for finding in findings:
+        print(finding)
+    if findings:
+        print(f"\n{len(findings)} unbacked claim(s) in {len({f.path for f in findings})} "
+              f"file(s).\n{HINT}")
+        return 1
+    print(f"check_claims: no unbacked claims in {len(paths)} file(s).")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

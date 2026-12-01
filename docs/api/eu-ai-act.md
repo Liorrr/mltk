@@ -1,6 +1,6 @@
 # EU AI Act Compliance Report
 
-Generate audit-ready evidence documents that map mltk test results to EU AI Act articles. No competitor has this.
+Generate audit-ready evidence documents that map mltk test results to EU AI Act articles.
 
 **Module:** `mltk.compliance`
 

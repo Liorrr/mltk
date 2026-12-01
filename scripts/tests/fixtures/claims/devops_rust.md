@@ -1,0 +1,1 @@
+This is not an error. mltk includes optional Rust-accelerated functions (KS test, PSI, cosine similarity, PII scanning) that are 10-100x faster. If the Rust extension is not available, pure-Python fallbacks are used automatically. Performance-critical deployments should ensure the binary wheel is installed:

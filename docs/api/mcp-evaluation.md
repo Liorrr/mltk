@@ -18,10 +18,9 @@ But agents regularly make schema-invalid calls,
 over-fetch resources, and retry endlessly. These are
 testable bugs. mltk makes them pytest assertions.
 
-**No other testing tool validates agent tool calls
-against the server's declared JSON Schema. No other
-tool asserts on MCP resource access patterns. mltk is
-the first.**
+**mltk validates agent tool calls against the
+server's declared JSON Schema and asserts on MCP
+resource access patterns.**
 
 **Module:** `mltk.domains.llm.mcp`
 
@@ -91,66 +90,24 @@ punkpeye/awesome-mcp-servers). Cursor MCP docs
 
 ### The testing gap
 
-None of this adoption came with testing tools. An agent
-discovers tools via `tools/list`, calls them via
-`tools/call`, reads resources via `resources/read` --
-and nobody validates that the agent's arguments match
-the server's schema, or that the agent accessed only
-the resources it should have, or that it handled errors
-without getting stuck in a retry loop.
+An agent discovers tools via `tools/list`, calls them
+via `tools/call`, reads resources via `resources/read`
+-- and unless a test checks, nothing confirms that the
+agent's arguments match the server's schema, that the
+agent accessed only the resources it should have, or
+that it handled errors without getting stuck in a
+retry loop.
 
 ---
 
-## The Testing Gap in Detail
+## Contract-based testing
 
-### DeepEval: LLM-as-Judge
+mltk treats the tool's JSON Schema as the test contract.
+`jsonschema.validate()` checks structural conformance
+deterministically, with no LLM, no network, and no cost
+per evaluation.
 
-DeepEval (8.6K GitHub stars) shipped the first
-MCP-specific metrics in early 2025. Their approach
-centers on two LLM-as-Judge metrics:
-
-```python
-# DeepEval's approach -- requires GPT-4o
-from deepeval.metrics import MCPUseMetric
-
-metric = MCPUseMetric(threshold=0.7)
-# Sends the trace to GPT-4o for scoring
-```
-
-The LLM judge decides whether the agent "used MCP
-tools appropriately." This is expensive (~$0.03 per
-evaluation), non-deterministic (different runs give
-different scores), requires network access (cannot run
-in air-gapped CI), and cannot validate structural
-correctness (the judge does not check JSON Schema).
-
-**Citation:** DeepEval MCP docs (docs.confident-ai.com/
-docs/mcp). DeepEval GitHub (github.com/confident-ai/
-deepeval).
-
-### mltk: contract-based
-
-mltk takes the opposite approach. The tool's JSON
-Schema IS the test contract. `jsonschema.validate()`
-checks structural conformance deterministically, with
-no LLM, no network, no cost per evaluation.
-
-| Capability | mltk | DeepEval | RAGAS | Promptfoo |
-|-----------|:----:|:--------:|:-----:|:---------:|
-| JSON Schema validation | **yes** | no | no | no |
-| Resource access assertions | **yes** | no | no | no |
-| Server namespace routing | **yes** | no | no | no |
-| Context window assertions | **yes** | no | no | no |
-| Works offline (no LLM) | **yes** | no | no | partial |
-| pytest native | **yes** | yes | no | no |
-| MCP session completion | planned | yes | no | no |
-
-**Citation:** RAGAS docs (docs.ragas.io). Promptfoo
-docs (promptfoo.dev/docs). Inspect AI
-(github.com/UKGovernmentBEIS/inspect_ai). None offer
-MCP-specific assertions.
-
-### Why contract-based is better for structural bugs
+### Why contract-based testing suits structural bugs
 
 A JSON Schema is a formal specification. When the
 server declares `"type": "integer", "maximum": 100`,
@@ -301,16 +258,15 @@ assert_error_recovery(
 ### assert_mcp_tool_schema_conformance
 
 Validates that arguments passed to an MCP tool conform
-to the tool's declared JSON Schema. This is mltk's
-primary first-mover assertion for MCP evaluation.
+to the tool's declared JSON Schema.
 
 **Why this matters:** Every MCP tool is declared with
 an `inputSchema` -- a JSON Schema object describing its
 parameters. When an agent calls the tool, it must send
-arguments that conform to this schema. DeepEval's
-`ToolCallAccuracy` requires the test author to manually
-specify every expected argument value. mltk requires
-only the schema (which the server already provides).
+arguments that conform to this schema. Comparing
+against expected values would mean writing out every
+expected argument by hand; this assertion needs only
+the schema (which the server already provides).
 The schema IS the test.
 
 **Citation:** JSON Schema draft-07 specification
@@ -604,9 +560,7 @@ result = assert_mcp_tool_selection(
 ### assert_mcp_resource_access
 
 Tests whether an agent accessed the correct MCP
-resources and did not access forbidden ones. This
-assertion is unique to mltk -- no other testing tool
-models MCP resource access.
+resources and did not access forbidden ones.
 
 **Why this matters:** MCP Resources are read-only data
 URIs. An agent that reads `file:///etc/passwd` when the
@@ -1163,9 +1117,9 @@ Need general agentic assertions too?
   existing `assert_tool_selection` from the
   agentic module.
 - **Security-sensitive agents** need
-  `assert_mcp_resource_access` with `forbidden_uris`.
-  This is the only assertion in any testing framework
-  that validates MCP resource access patterns.
+  `assert_mcp_resource_access` with `forbidden_uris`,
+  which checks the agent's resource reads against
+  expected and forbidden URIs.
 - **Long-running sessions** need
   `assert_mcp_context_window`. Agents that accumulate
   context across many tool calls and resource reads
@@ -1330,10 +1284,9 @@ def test_context_budget(trace_from_log):
 
 ### Why contract-based instead of LLM-as-Judge?
 
-LLM-as-Judge (DeepEval's approach) costs ~$0.03 per
-evaluation, requires network access, is
-non-deterministic, and cannot validate structural
-correctness. A JSON Schema is a formal specification
+An LLM judge needs a paid model call and network
+access for every evaluation, is non-deterministic, and
+does not check the JSON Schema. A JSON Schema is a formal specification
 -- `jsonschema.validate()` gives a definitive yes/no
 answer. Contract-based testing is deterministic,
 complete, free, and runs in air-gapped environments.
@@ -1397,7 +1350,7 @@ everything they need in one command.
 | 1 | MCP Spec v1.0 (modelcontextprotocol.io) | Protocol, schemas, resources |
 | 2 | Linux Foundation TAC vote (Jan 2025) | Standardization, governance |
 | 3 | Python MCP SDK (github.com/modelcontextprotocol) | Implementation reference |
-| 4 | DeepEval MCP docs (confident-ai.com) | Competitor analysis |
+| 4 | DeepEval MCP docs (confident-ai.com) | Prior art: LLM-judge MCP metrics |
 | 5 | Trail of Bits "Breaking MCP" (Mar 2025) | Security attack surfaces |
 | 6 | OWASP LLM Top 10 2025 (LLM08) | Security testing scope |
 | 7 | Invariant Labs MCP Whitepaper (Feb 2025) | Prompt injection via tools |

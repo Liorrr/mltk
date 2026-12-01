@@ -599,7 +599,7 @@ A singleton `sqlite3.Connection` with `check_same_thread=False` is reused across
 
 ### Batch Inserts
 
-`save_run()` uses `executemany()` for inserting result rows, which is significantly faster than individual `execute()` calls for large test suites.
+`save_run()` inserts all result rows of a run with one `executemany()` call instead of one `execute()` call per row.
 
 ### Webhook URL Validation
 

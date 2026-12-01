@@ -92,7 +92,7 @@ Hit rate, nDCG, coverage, diversity, novelty -- validate that your recommender s
 :point_right: [Recommendation Systems](api/recommendation.md)
 
 ### :brain: Behavioral Consistency
-Paraphrase invariance, format invariance, output stability, semantic equivalence, directional expectation, retrieval consistency -- 6 assertions that catch models memorizing phrasing instead of learning concepts. Multi-method evaluation (token F1, embedding, NLI, LLM-as-Judge). No other tool ships these as pytest assertions.
+Paraphrase invariance, format invariance, output stability, semantic equivalence, directional expectation, retrieval consistency -- 6 assertions that catch models memorizing phrasing instead of learning concepts. Multi-method evaluation (token F1, embedding, NLI, LLM-as-Judge).
 
 :point_right: [Behavioral Consistency](api/behavioral-consistency.md) | [Method Dispatch](guides/method-dispatch.md)
 
@@ -102,7 +102,7 @@ Automated adversarial testing with 55 static payloads across 7 OWASP-mapped cate
 :point_right: [Red Team Framework](api/red-team.md) | [security-scan CLI](api/security-scan.md)
 
 ### :art: Multimodal Evaluation
-LLM-as-Judge path (prompt faithfulness, image coherence, helpfulness, VQA accuracy) and numerical path (CLIPScore, POPE hallucination probing, SSIM edit preservation, OCR accuracy). No competitor provides these as pytest-native CI assertions.
+LLM-as-Judge path (prompt faithfulness, image coherence, helpfulness, VQA accuracy) and numerical path (CLIPScore, POPE hallucination probing, SSIM edit preservation, OCR accuracy).
 
 :point_right: [Multimodal Evaluation](api/multimodal.md) | [Multimodal & RL](api/multimodal-rl.md)
 
@@ -219,7 +219,7 @@ Every assertion returns a `TestResult` with `.passed`, `.message`, `.severity`, 
 
 ## Project Status
 
-mltk is at **v0.18.0**. Core modules are stable and tested with 245 assertions and 7037+ tests. Capabilities include the Smart Dataset Importer (`mltk.importer` -- deterministic column-role mapping from HuggingFace Hub or local CSV/JSON/Parquet into a versioned `EvalDataset`), red team security testing (4 assertions with 440+ attack variants), multimodal LLM evaluation (10 assertions covering LLM-as-Judge and numerical paths -- CLIPScore, POPE hallucination, SSIM, OCR), observability adapters (Phoenix/Langfuse with `assert_trace_quality` CI gate), synthetic QA generation, MCP agent evaluation (5 assertions), NER-based PII detection (Presidio, GLiNER zero-shot, and hybrid method dispatch), behavioral consistency testing (6 assertions -- the only ML testing tool that ships these as pytest assertions), multi-method evaluation (lexical, embedding, NLI, LLM-as-Judge) via the `method` parameter, model scanning (`mltk scan` -- automated issue detection with test generation), a dedicated VS Code extension with Test Inspector panel, composable test suites (`MltkSuite`), healthcare/SR 11-7 compliance, recommendation system testing, agent trace capture (`mltk.trace`), per-assertion results in the pytest JSON export (`--mltk-export-json`), and a Helm chart for the mltk server. The [CHANGELOG](https://github.com/Liorrr/mltk/blob/master/CHANGELOG.md) lists the changes in every release (from v0.15.0 they are also on the [GitHub Releases](https://github.com/Liorrr/mltk/releases) page), and the [Domain Overview](api/domain-overview.md) maps all testing capabilities.
+mltk is at **v0.18.0**. Core modules are stable and tested with 245 assertions and 7037+ tests. Capabilities include the Smart Dataset Importer (`mltk.importer` -- deterministic column-role mapping from HuggingFace Hub or local CSV/JSON/Parquet into a versioned `EvalDataset`), red team security testing (4 assertions with 440+ attack variants), multimodal LLM evaluation (10 assertions covering LLM-as-Judge and numerical paths -- CLIPScore, POPE hallucination, SSIM, OCR), observability adapters (Phoenix/Langfuse with `assert_trace_quality` CI gate), synthetic QA generation, MCP agent evaluation (5 assertions), NER-based PII detection (Presidio, GLiNER zero-shot, and hybrid method dispatch), behavioral consistency testing (6 assertions), multi-method evaluation (lexical, embedding, NLI, LLM-as-Judge) via the `method` parameter, model scanning (`mltk scan` -- automated issue detection with test generation), a dedicated VS Code extension with Test Inspector panel, composable test suites (`MltkSuite`), healthcare/SR 11-7 compliance, recommendation system testing, agent trace capture (`mltk.trace`), per-assertion results in the pytest JSON export (`--mltk-export-json`), and a Helm chart for the mltk server. The [CHANGELOG](https://github.com/Liorrr/mltk/blob/master/CHANGELOG.md) lists the changes in every release (from v0.15.0 they are also on the [GitHub Releases](https://github.com/Liorrr/mltk/releases) page), and the [Domain Overview](api/domain-overview.md) maps all testing capabilities.
 
 ## License
 

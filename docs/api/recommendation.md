@@ -1,6 +1,6 @@
 # Recommendation System Evaluation
 
-mltk is the **first ML testing toolkit** to offer recommendation system quality metrics as pytest-native assertions. No other testing framework provides these out of the box.
+mltk offers recommendation system quality metrics as pytest-native assertions, so beyond-accuracy checks (hit rate, diversity, novelty, coverage, serendipity) run in CI like any other test.
 
 ## Why Test Recommendations?
 
@@ -334,17 +334,3 @@ class TestRecommenderQuality:
 | **Are niche items surfaced?** | `novelty` | Depends on domain; higher = more long-tail |
 | **Is the full catalog visible?** | `coverage` | >= 0.1 (10% minimum utilization) |
 | **Does the model add real value?** | `serendipity` | >= 0.05 (even 5% surprise is valuable) |
-
-## First-Mover Advantage
-
-No other ML testing framework offers recommendation beyond-accuracy metrics as native assertions:
-
-| Framework | Hit Rate | Diversity | Novelty | Coverage | Serendipity |
-|---|---|---|---|---|---|
-| **mltk** | Yes | Yes | Yes | Yes | Yes |
-| Great Expectations | No | No | No | No | No |
-| Deepchecks | No | No | No | No | No |
-| Evidently | No | No | No | No | No |
-| WhyLogs | No | No | No | No | No |
-
-These metrics exist in academic papers but have never been packaged as pytest-native, CI-ready assertions until now.

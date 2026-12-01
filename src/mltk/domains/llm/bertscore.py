@@ -21,8 +21,8 @@ def assert_bertscore(
     """Assert BERTScore F1 meets threshold.
 
     Takes pre-computed token embeddings (not raw text -- user
-    handles tokenization/encoding). Uses Rust backend when
-    available for 10-100x speedup over the pure-numpy fallback.
+    handles tokenization/encoding). Uses the Rust backend when
+    available, otherwise a pure-numpy fallback.
 
     .. warning::
        BERTScore has known blind spots: (1) antonyms score

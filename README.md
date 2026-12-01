@@ -84,7 +84,7 @@ pytest --mltk-report
 
 ## What's Included (v0.12.4)
 
-**Behavioral consistency testing** — 6 assertions (paraphrase invariance, format invariance, output stability, semantic equivalence, directional expectation, retrieval consistency) plus built-in `ParaphraseGenerator` that catch models memorizing phrasing instead of learning concepts. Multi-method evaluation: lexical (token F1), embedding, NLI, LLM-as-Judge. No other ML testing tool ships these as pytest assertions.
+**Behavioral consistency testing** — 6 assertions (paraphrase invariance, format invariance, output stability, semantic equivalence, directional expectation, retrieval consistency) plus built-in `ParaphraseGenerator` that catch models memorizing phrasing instead of learning concepts. Multi-method evaluation: lexical (token F1), embedding, NLI, LLM-as-Judge.
 
 **NER PII detection** — `assert_no_pii(method="ner"|"gliner"|"hybrid")` adds Named Entity Recognition to PII scanning. Presidio + spaCy catches names, organizations, and locations that regex cannot find. GLiNER provides zero-shot detection for domain-specific entities (healthcare MRN, legal case numbers). Hybrid mode runs regex + NER with intelligent deduplication. Install with `pip install mlspec[ner]`.
 
@@ -277,40 +277,38 @@ Markers: `ml_data`, `ml_model`, `ml_drift`, `ml_inference`, `ml_smoke`, `ml_slow
 
 ## Rust Acceleration
 
-Optional Rust backend for 10-100x speedup on drift detection (KS test, PSI). Falls back to scipy/numpy automatically.
+An optional Rust extension implements the KS test, PSI, KL and JS divergence,
+chi-squared, Wasserstein distance, cosine similarity, BERTScore
+precision/recall and a fast PII scan. Without it, mltk falls back to
+scipy/numpy automatically. No timings are published yet; the benchmark scripts
+are in [`benchmarks/`](https://github.com/Liorrr/mltk/tree/master/benchmarks).
 
-## Comparison
+## Scope
 
-| Feature | Great Expectations | Deepchecks | Evidently | DeepEval | Giskard | Arize Phoenix | **mltk** |
-|---|---|---|---|---|---|---|---|
-| Data validation | Yes | Yes | Limited | No | Yes | No | **Yes** |
-| Model testing | No | Yes | Limited | No | Yes (tabular) | No | **Yes** |
-| Drift detection | No | Yes | Yes | No | No | No | **Yes (Rust)** |
-| Streaming drift | No | No | No | No | No | No | **Yes (ADWIN/CUSUM)** |
-| Bias/fairness | No | No | No | No | Yes | No | **Yes** |
-| Inference testing | No | No | No | No | No | No | **Yes** |
-| pytest native | No | No | No | Yes | Yes | No | **Yes** |
-| CLI | Yes | No | No | Yes | Yes | Yes | **Yes** |
-| Domain kits | No | Partial | No | No | No | No | **Yes** |
-| ML Test Score | No | No | No | No | No | No | **Yes** |
-| Rust acceleration | No | No | No | No | No | No | **Yes** |
-| YAML test defs | No | No | No | No | No | No | **Yes** |
-| Compliance frameworks | No | No | No | No | No | No | **Yes (7 built in, plus custom)** |
-| Training bug detection | No | No | No | No | No | No | **Yes** |
-| Conformal prediction | No | No | No | No | No | No | **Yes** |
-| Composable TestSuite | No | No | No | No | No | No | **Yes** |
-| Code Generation | No | No | No | No | No | No | **Yes (4 assertions)** |
-| LLM evaluation | No | Yes (LLM-only) | No | **Yes (50+ metrics)** | Yes (OWASP scanner) | **Yes (tracing)** | **Yes (245 assertions)** |
-| Behavioral consistency | No | No | No | No | No | No | **Yes (6 assertions + generator)** |
-| NER PII detection | No | No | No | No | No | No | **Yes (4 methods)** |
-| Agent trace testing | No | No | No | Yes (basic) | No | Yes (tracing) | **Yes (9 assertions)** |
-| Multi-agent testing | No | No | No | No | No | No | **Yes** |
-| Synthetic data validation | No | No | No | No | No | No | **Yes (4 assertions)** |
-| Safety taxonomy | No | No | No | Yes (red-teaming) | Yes (OWASP) | No | **Yes (per-category)** |
-| LLM observability | No | No | No | No | No | **Yes** | No |
-| OWASP LLM scanning | No | No | No | No | **Yes** | No | **Yes** |
-| License | Elastic | AGPL | Apache 2.0 | Apache 2.0 | Apache 2.0 | Elastic | **Elastic 2.0** |
-| Core deps | Heavy | Heavy | Medium | Heavy (LLM) | Heavy | Heavy | **2 (numpy, pandas)** |
+mltk covers, as pytest assertions plus a CLI:
+
+- **Data:** validation, schema and quality checks, drift detection (including
+  streaming drift with ADWIN and CUSUM), and synthetic data validation.
+- **Models:** performance, bias and fairness, conformal prediction, training-bug
+  detection, and inference latency and throughput.
+- **LLMs and agents:** RAG metrics, LLM-as-judge, behavioral consistency, agent
+  and multi-agent trace testing, code generation, safety taxonomy, OWASP LLM
+  red teaming, and NER-based PII detection.
+- **Process:** domain kits, the ML Test Score rubric, YAML test definitions,
+  composable `MltkSuite`, and built-in plus custom compliance frameworks.
+- **Footprint:** two core dependencies (numpy and pandas); everything else is
+  an optional extra.
+
+## Alternatives
+
+Other open-source tools work in this space too:
+[Great Expectations](https://github.com/fivetran/great_expectations),
+[Deepchecks](https://github.com/deepchecks/deepchecks),
+[Evidently](https://github.com/evidentlyai/evidently),
+[DeepEval](https://github.com/confident-ai/deepeval),
+[Giskard](https://github.com/Giskard-AI/giskard-oss) and
+[Arize Phoenix](https://github.com/Arize-ai/phoenix). Evaluate them against your
+own requirements; this README does not rate them feature by feature.
 
 ## Documentation
 
