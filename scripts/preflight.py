@@ -31,7 +31,8 @@ COMMANDS = {
     "lint": [
         ["python", "-m", "ruff", "check", "src/", "tests/"],
         ["python", "-m", "ruff", "check", "scripts/preflight.py",
-         "scripts/tests/test_preflight.py"],
+         "scripts/tests/test_preflight.py", "scripts/check_claims.py",
+         "scripts/tests/test_check_claims.py"],
     ],
     "claim-regression": [["pytest", "tests/regression", "-q"]],
     "test": [
@@ -43,7 +44,11 @@ COMMANDS = {
         ["pytest", "scripts/tests", "-q"],
         ["pytest", "--cov=mltk", "--cov-report=xml", "--cov-fail-under=60", "-q"],
     ],
-    "docs-freshness": [["python", "scripts/bump.py", "verify", "--skip-test-count"]],
+    "docs-freshness": [
+        ["python", "scripts/bump.py", "verify", "--skip-test-count"],
+        # Unbacked speed and comparison claims in README, docs, src and demo.
+        ["python", "scripts/check_claims.py"],
+    ],
     "rust": [
         ["cargo", "fmt", "--check"],
         ["cargo", "clippy", "--", "-D", "warnings"],
