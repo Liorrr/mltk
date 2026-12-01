@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 from unittest.mock import MagicMock, patch
 
+import numpy as np
 import pytest
 
 from mltk.core.assertion import MltkAssertionError
@@ -756,6 +757,29 @@ class TestStabilityEvidence:
     def test_malformed_min_stability_fails_before_any_call(
         self, bad: float,
     ) -> None:
+        calls: list[str] = []
+
+        def spy(text: str) -> str:
+            calls.append(text)
+            return "a"
+
+        with pytest.raises(MltkAssertionError, match="min_stability"):
+            assert_output_stability(spy, ["q"], n_runs=3, min_stability=bad)
+        assert calls == []
+
+    @pytest.mark.parametrize(
+        "value", [np.float32(0.9), np.float64(0.9), np.int64(1), 1, 0.5],
+    )
+    def test_numeric_min_stability_types_are_accepted(self, value) -> None:
+        """Mirror of the range check: NumPy scalars in range still work."""
+        result = assert_output_stability(
+            _scripted(["a", "a", "a"]), ["q"], n_runs=3,
+            equivalence_method="label_match", min_stability=value,
+        )
+        assert result.passed is True
+
+    @pytest.mark.parametrize("bad", ["0.9", None])
+    def test_non_numeric_min_stability_fails_before_any_call(self, bad) -> None:
         calls: list[str] = []
 
         def spy(text: str) -> str:

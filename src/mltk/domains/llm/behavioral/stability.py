@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import numbers
 from collections.abc import Callable
 from itertools import combinations
 from typing import Any, Literal, get_args
@@ -173,9 +174,10 @@ def assert_output_stability(
         return unknown_on_error_result(name, on_error, STABILITY_ON_ERROR)
 
     if not (
-        isinstance(min_stability, (int, float))
-        and not math.isnan(min_stability)
-        and 0.0 <= min_stability <= 1.0
+        # numbers.Real also admits NumPy scalars such as np.float32.
+        isinstance(min_stability, numbers.Real)
+        and not math.isnan(float(min_stability))
+        and 0.0 <= float(min_stability) <= 1.0
     ):
         return assert_true(
             False,

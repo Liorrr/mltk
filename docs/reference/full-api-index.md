@@ -837,7 +837,7 @@ def assert_format_invariance(model_fn: Callable[[str], Any], input_text: str, tr
 ```
 > Assert that formatting changes do not alter model output.
 
-**`assert_output_stability`** (domains/llm/behavioral/stability.py:86)
+**`assert_output_stability`** (domains/llm/behavioral/stability.py:87)
 ```python
 def assert_output_stability(model_fn: Callable[[str], Any], inputs: list[str], n_runs: int=5, equivalence_method: str='token_f1', min_stability: float=0.9, similarity_threshold: float | None=None, embedding_model: str='all-mpnet-base-v2', *, on_error: StabilityOnError='fail_if_all')
 ```
