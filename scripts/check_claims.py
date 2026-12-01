@@ -162,14 +162,16 @@ _DURATION_RE = re.compile(  # "~50ms", "<1ms", "~5-10s (model download)", "~14ms
     re.IGNORECASE,
 )
 _SEPARATOR_CELL = re.compile(r"^:?-+:?$")
+_SEPARATOR_LINE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
 _COMPARE_HEADER = re.compile(r"\b(?:competitors?|who\s+leads)\b", re.IGNORECASE)
 _MLTK = re.compile(r"\bmltk\b", re.IGNORECASE)
 
 _RESULTS_LINK = re.compile(
-    # The absolute form: a ref of branch-name characters (no "?", "#" or "="), so a
-    # query string cannot smuggle the path in. The relative form must start a link
-    # target or a word, so "https://other.site/?x=benchmarks/results/a.json" fails.
-    r"(?:https://github\.com/Liorrr/mltk/blob/[\w.-]+(?:/[\w.-]+)*?/"
+    # The absolute form: a ref of branch-name characters (no "?", "#" or "=") and no
+    # "." or ".." segments, so a query string or a dot path cannot smuggle the path
+    # in. The relative form must start a link target or a word, so
+    # "https://other.site/?x=benchmarks/results/a.json" fails.
+    r"(?:https://github\.com/Liorrr/mltk/blob/(?!\.+/)[\w.-]+(?:/(?!\.+/)[\w.-]+)*?/"
     r"|(?:(?<=[\s(<\[\"'`])|^)(?:\.{1,2}/)*)"
     rf"{RESULTS_DIR}/(?P<name>[\w.-]+\.json)(?![\w.-])",
     re.IGNORECASE | re.MULTILINE,
@@ -295,17 +297,35 @@ def _backed(rule: str, evidence: str, root: Path, today: date) -> bool:
     return _dated_source(evidence, today)
 
 
+def _table_lines(lines: list[str]) -> set[int]:
+    """Indexes of Markdown table rows, with or without the outer pipes (GFM)."""
+    rows: set[int] = set()
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("|"):
+            rows.add(index)
+        elif _SEPARATOR_LINE.match(line) and index and "|" in lines[index - 1]:
+            rows.update((index - 1, index))
+            following = index + 1
+            while following < len(lines) and lines[following].strip() and (
+                "|" in lines[following]
+            ):
+                rows.add(following)
+                following += 1
+    return rows
+
+
 def _units(lines: list[str], markdown: bool) -> list[_Unit]:
     units: list[_Unit] = []
     current: list[tuple[int, str]] = []
     in_table = False
+    table_lines = _table_lines(lines) if markdown else set()
     for number, raw in enumerate(lines, start=1):
         if not raw.strip():
             if current:
                 units.append(_Unit(current, in_table))
             current = []
             continue
-        row = markdown and raw.lstrip().startswith("|")
+        row = number - 1 in table_lines
         if current and row != in_table:
             units.append(_Unit(current, in_table))
             current = []

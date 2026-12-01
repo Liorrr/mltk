@@ -1,8 +1,8 @@
 """Inference latency testing -- validate response time percentiles.
 
 Industry SLAs: P95 <50ms for classification, <200ms for NLP, <1s for LLM TTFT.
-Warmup phase is mandatory — first calls pay one-time JIT, cache and GPU compilation
-costs, so they are not representative.
+Warmup runs by default (``warmup=5``) — first calls pay one-time JIT, cache and GPU
+compilation costs, so they are not representative.
 """
 
 from __future__ import annotations

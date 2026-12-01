@@ -495,6 +495,18 @@ def test_method_speed_column_passes_but_verdict_with_note_fails(tmp_path):
     assert rules_by_line(scan(failing, tmp_path)) == {(1, TABLE)}
 
 
+def test_tables_without_outer_pipes_are_tables(tmp_path):
+    """GFM tables may omit the leading and trailing pipe; both rules still apply."""
+    failing = "Feature | SomeTool | mltk\n--- | --- | ---\nQuality gates | No | Yes\n"
+    assert rules_by_line(scan(failing, tmp_path)) == {(1, TABLE)}
+    timing = "Pairs | lexical | nli\n--- | --- | ---\n10 | <1ms | ~5s\n"
+    assert rules_by_line(scan(timing, tmp_path)) == {(3, SPEED)}
+    mapping = "RAGAS metric | mltk assertion\n--- | ---\nfaithfulness | `assert_faithfulness`\n"
+    assert scan(mapping, tmp_path) == []
+    shell = "```bash\ncat results.txt | grep FAIL\npytest -q | tail -1\n```\n"
+    assert scan(shell, tmp_path) == []
+
+
 def test_plain_nobody_passes_but_verdict_cell_fails(tmp_path):
     """Mirror of the "nobody" look-alikes: in a compared column it is a verdict."""
     text = ("| Capability | Evidently | mltk |\n|---|---|---|\n"
@@ -676,6 +688,8 @@ def test_speed_claim_accepts_any_ref_and_relative_links(link, tmp_path):
     "https://example.com/?x=benchmarks/results/run.json",
     "https://example.com/#benchmarks/results/run.json",
     "https://github.com/Liorrr/mltk/blob/master/x?y=/benchmarks/results/run.json",
+    "https://github.com/Liorrr/mltk/blob/../../benchmarks/results/run.json",
+    "https://github.com/Liorrr/mltk/blob/master/./benchmarks/results/run.json",
 ])
 def test_speed_claim_rejects_links_that_are_not_mltk_results(link, tmp_path):
     make_results(tmp_path)
