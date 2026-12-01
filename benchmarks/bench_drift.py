@@ -1,134 +1,189 @@
-"""Benchmark drift detection functions (KS, PSI, KL, JS, Wasserstein, cosine SIMD)."""
+"""A/B benchmark of the Rust and Python engines behind mltk's drift statistics.
 
+Each public function in ``mltk._rust`` checks ``RUST_AVAILABLE`` at call time, so
+both engines run in one process, on the same inputs, from the same install:
+
+- ``rust``: the shipped Rust path.
+- ``fallback``: the shipped scipy/numpy path (``RUST_AVAILABLE = False``).
+- ``reference`` (numpy inputs only): the fallback with the bridge's
+  ``.tolist()`` conversion bypassed. It is not a shipped configuration. It shows
+  what the array-to-list copy costs, which both shipped paths pay on numpy input.
+
+Usage (benchmark the released wheel, from a directory outside the repository):
+
+    python -I path/to/benchmarks/bench_drift.py --expect-version 0.18.0 --out run.json
+"""
 from __future__ import annotations
 
-import time
+import argparse
+import importlib.util
+import sys
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from functools import partial
+from pathlib import Path
+from typing import Any
 
-import numpy as np
 
-from mltk._rust import (
-    RUST_AVAILABLE,
-    bertscore_precision_recall,
-    centroid_cosine_distance,
-    cosine_similarity,
-    js_divergence,
-    kl_divergence,
-    ks_test,
-    psi,
-    wasserstein,
-)
+def load_common() -> Any:
+    """Load the sibling _common.py by path, so ``python -I`` works."""
+    path = Path(__file__).resolve().with_name("_common.py")
+    spec = importlib.util.spec_from_file_location("_mltk_bench_common", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+common = load_common()
 
 SIZES = [10_000, 100_000, 1_000_000]
-MODE = "RUST" if RUST_AVAILABLE else "PYTHON"
+QUICK_SIZES = [1_000]
+INPUTS = ["numpy", "list"]
+SEED = 42
+SHIFT = 0.25  # mean shift of the "current" sample
 
-FUNCTIONS = [
-    ("ks_test", lambda ref, cur: ks_test(ref, cur)),
-    ("psi(bins=10)", lambda ref, cur: psi(ref, cur, 10)),
-    ("kl_divergence", lambda ref, cur: kl_divergence(ref, cur, 10)),
-    ("js_divergence", lambda ref, cur: js_divergence(ref, cur, 10)),
-    ("wasserstein", lambda ref, cur: wasserstein(ref, cur)),
-]
+# name -> (call, primary statistic extractor)
+FUNCTIONS: dict[str, tuple[Callable[[Any, Any, Any], Any], Callable[[Any], float]]] = {
+    "ks_test": (lambda r, a, b: r.ks_test(a, b), lambda out: float(out[0])),
+    "psi": (lambda r, a, b: r.psi(a, b, 10), float),
+    "kl_divergence": (lambda r, a, b: r.kl_divergence(a, b, 10), float),
+    "js_divergence": (lambda r, a, b: r.js_divergence(a, b, 10), float),
+    "wasserstein": (lambda r, a, b: r.wasserstein(a, b), float),
+    "cosine_similarity": (lambda r, a, b: r.cosine_similarity(a, b), float),
+}
 
-HEADER = f"{'Function':<22} | {'n':>12} | {'ms':>10} | Mode"
-SEP = "-" * len(HEADER)
 
-print(f"\n{'Drift Benchmark':^{len(HEADER)}}")
-print(SEP)
-print(HEADER)
-print(SEP)
+@contextmanager
+def engine(rust_module: Any, name: str) -> Iterator[None]:
+    saved = (rust_module.RUST_AVAILABLE, rust_module._to_list)
+    try:
+        if name == "rust":
+            rust_module.RUST_AVAILABLE = True
+        elif name == "fallback":
+            rust_module.RUST_AVAILABLE = False
+        elif name == "reference":
+            rust_module.RUST_AVAILABLE = False
+            rust_module._to_list = lambda data: data
+        else:
+            raise ValueError(name)
+        yield
+    finally:
+        rust_module.RUST_AVAILABLE, rust_module._to_list = saved
 
-for n in SIZES:
-    rng = np.random.default_rng(42)
-    ref = rng.standard_normal(n).tolist()
-    cur = (rng.standard_normal(n) + 0.5).tolist()
 
-    for func_name, func in FUNCTIONS:
-        # Warm-up pass (exclude from timing)
-        if n == SIZES[0]:
-            func(ref[:1000], cur[:1000])
+def make_inputs(n: int, kind: str) -> tuple[Any, Any]:
+    import numpy as np
 
-        start = time.perf_counter()
-        func(ref, cur)
-        elapsed = (time.perf_counter() - start) * 1000
+    rng = np.random.default_rng(SEED)
+    reference = rng.standard_normal(n)
+    current = rng.standard_normal(n) + SHIFT
+    if kind == "list":
+        return reference.tolist(), current.tolist()
+    return reference, current
 
-        print(f"{func_name:<22} | {n:>12,} | {elapsed:>10.2f} | {MODE}")
 
-    print(SEP)
+def ratio(numerator: float, denominator: float) -> float:
+    return numerator / denominator if denominator else float("inf")
 
-print()
 
-# ─── Cosine / BERTScore Benchmarks ───────────────────────────────────────────
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    import scipy  # noqa: F401  # the fallback needs scipy; fail here, not mid-run
 
-EMBEDDING_DIMS = [128, 768, 1536]
-EMBEDDING_SIZES = [100, 1_000, 5_000]
+    from mltk import _rust
 
-COSINE_HEADER = f"{'Function':<30} | {'n_tokens':>10} | {'dim':>6} | {'ms':>10} | Mode"
-COSINE_SEP = "-" * len(COSINE_HEADER)
+    sizes = QUICK_SIZES if args.quick else SIZES
+    repeat = 2 if args.quick else args.repeat
+    number = 2 if args.quick else None
+    rows: list[dict[str, Any]] = []
+    comparisons: list[dict[str, Any]] = []
 
-print(f"\n{'Cosine / BERTScore Benchmark':^{len(COSINE_HEADER)}}")
-print(COSINE_SEP)
-print(COSINE_HEADER)
-print(COSINE_SEP)
+    print(
+        f"\n{'function':<18} {'n':>9} {'input':<6} {'rust ms':>10} {'fallback ms':>12} "
+        f"{'fb/rust':>8} {'reference ms':>13} {'ref/rust':>9}"
+    )
+    for n in sizes:
+        for kind in INPUTS:
+            a, b = make_inputs(n, kind)
+            for name, (call, primary) in FUNCTIONS.items():
+                engines = ["rust", "fallback"] + (["reference"] if kind == "numpy" else [])
+                timings: dict[str, dict[str, Any]] = {}
+                values: dict[str, float] = {}
+                for eng in engines:
+                    with engine(_rust, eng):
+                        values[eng] = primary(call(_rust, a, b))  # warm-up + output check
+                        timings[eng] = common.time_call(
+                            partial(call, _rust, a, b), repeat, number)
+                    rows.append({
+                        "function": name, "n": n, "input": kind, "engine": eng,
+                        "statistic": values[eng], **timings[eng],
+                    })
+                rust_med = timings["rust"]["median_s"]
+                comparison = {
+                    "function": name, "n": n, "input": kind,
+                    "fallback_over_rust_median": ratio(timings["fallback"]["median_s"], rust_med),
+                    "fallback_over_rust_min": ratio(
+                        timings["fallback"]["min_s"], timings["rust"]["min_s"]),
+                    "max_abs_statistic_diff": max(
+                        abs(values[eng] - values["rust"]) for eng in engines),
+                }
+                ref_text = ""
+                if "reference" in timings:
+                    comparison["reference_over_rust_median"] = ratio(
+                        timings["reference"]["median_s"], rust_med)
+                    ref_text = (
+                        f"{timings['reference']['median_s'] * 1e3:>13.3f} "
+                        f"{comparison['reference_over_rust_median']:>9.2f}"
+                    )
+                comparisons.append(comparison)
+                print(
+                    f"{name:<18} {n:>9,} {kind:<6} {rust_med * 1e3:>10.3f} "
+                    f"{timings['fallback']['median_s'] * 1e3:>12.3f} "
+                    f"{comparison['fallback_over_rust_median']:>8.2f} {ref_text}"
+                )
 
-rng = np.random.default_rng(99)
+    summary: dict[str, Any] = {}
+    for kind in INPUTS:
+        picked = [c for c in comparisons if c["input"] == kind]
+        fb = [c["fallback_over_rust_median"] for c in picked]
+        entry = {"fallback_over_rust_median": {"min": min(fb), "max": max(fb)}}
+        refs = [c["reference_over_rust_median"] for c in picked
+                if "reference_over_rust_median" in c]
+        if refs:
+            entry["reference_over_rust_median"] = {"min": min(refs), "max": max(refs)}
+            entry["reference_faster_than_rust"] = sorted(
+                {f"{c['function']}@{c['n']}" for c in picked
+                 if c.get("reference_over_rust_median", 1.0) < 1.0})
+        summary[kind] = entry
 
-for dim in EMBEDDING_DIMS:
-    # Single-pair cosine similarity
-    a = rng.standard_normal(dim).tolist()
-    b = rng.standard_normal(dim).tolist()
+    return {
+        "description": (
+            "Median and min per-call seconds for the Rust and fallback engines of "
+            "mltk._rust, toggled in-process. Ratios above 1 mean the Rust path was faster. "
+            "'reference' bypasses the .tolist() conversion and is not a shipped path."
+        ),
+        "sizes": sizes,
+        "seed": SEED,
+        "shift": SHIFT,
+        "bins": 10,
+        "repeat": repeat,
+        "results": rows,
+        "comparisons": comparisons,
+        "summary": summary,
+    }
 
-    # Warm-up
-    cosine_similarity(a, b)
 
-    start = time.perf_counter()
-    for _ in range(10_000):
-        cosine_similarity(a, b)
-    elapsed = (time.perf_counter() - start) * 1000 / 10_000
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    common.add_common_args(parser)
+    args = parser.parse_args()
+    target = common.check_target(args)
+    common.header("Drift statistics: Rust vs fallback (in-process A/B)", target)
+    payload = run(args)
+    common.write_section(args.out, "drift", payload, target)
 
-    print(f"{'cosine_similarity':<30} | {'1':>10} | {dim:>6} | {elapsed:>10.4f} | {MODE}")
 
-print(COSINE_SEP)
-
-for n_tokens in EMBEDDING_SIZES:
-    for dim in EMBEDDING_DIMS:
-        ref_embs = rng.standard_normal((n_tokens, dim)).tolist()
-        cur_embs = (rng.standard_normal((n_tokens, dim)) + 0.05).tolist()
-
-        # Warm-up with small slice
-        if n_tokens == EMBEDDING_SIZES[0]:
-            centroid_cosine_distance(ref_embs[:10], cur_embs[:10])
-
-        start = time.perf_counter()
-        centroid_cosine_distance(ref_embs, cur_embs)
-        elapsed = (time.perf_counter() - start) * 1000
-
-        print(
-            f"{'centroid_cosine_distance':<30} | {n_tokens:>10,} | {dim:>6} | "
-            f"{elapsed:>10.2f} | {MODE}"
-        )
-
-print(COSINE_SEP)
-
-# BERTScore benchmark — smaller sizes (O(N*M) per token pair)
-BERTSCORE_SIZES = [16, 64, 256]
-
-for n_tokens in BERTSCORE_SIZES:
-    for dim in [128, 768]:
-        ref_embs = rng.standard_normal((n_tokens, dim)).tolist()
-        hyp_embs = rng.standard_normal((n_tokens, dim)).tolist()
-
-        # Warm-up
-        if n_tokens == BERTSCORE_SIZES[0]:
-            bertscore_precision_recall(ref_embs[:4], hyp_embs[:4])
-
-        start = time.perf_counter()
-        bertscore_precision_recall(ref_embs, hyp_embs)
-        elapsed = (time.perf_counter() - start) * 1000
-
-        print(
-            f"{'bertscore_precision_recall':<30} | {n_tokens:>10} | {dim:>6} | "
-            f"{elapsed:>10.2f} | {MODE}"
-        )
-
-print(COSINE_SEP)
-print()
+if __name__ == "__main__":
+    main()

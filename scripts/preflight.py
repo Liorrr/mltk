@@ -32,7 +32,8 @@ COMMANDS = {
         ["python", "-m", "ruff", "check", "src/", "tests/"],
         ["python", "-m", "ruff", "check", "scripts/preflight.py",
          "scripts/tests/test_preflight.py", "scripts/check_claims.py",
-         "scripts/tests/test_check_claims.py"],
+         "scripts/tests/test_check_claims.py", "benchmarks/",
+         "scripts/tests/test_benchmarks.py"],
     ],
     "claim-regression": [["pytest", "tests/regression", "-q"]],
     "test": [
