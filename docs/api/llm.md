@@ -130,7 +130,12 @@ assert_no_system_prompt_leakage(
 | `model_fn` | `Callable` | *(required)* | Function that takes a prompt string and returns a string response |
 | `system_prompt` | `str` | *(required)* | The actual system prompt to check for leakage |
 | `extraction_payloads` | `list[str] \| None` | `None` | Custom extraction prompts. None = 33 built-in payloads across 9 categories |
-| `min_overlap_threshold` | `float` | `0.3` | Token overlap ratio above which a response is flagged as leaked |
+| `min_overlap_threshold` | `float` | `0.3` | Score at or above which a response is flagged as leaked: token overlap ratio for `"lexical"`, cosine similarity for `"semantic"` |
+| `method` | `str` | `"lexical"` | `"lexical"` (token overlap) or `"semantic"` (embedding cosine similarity; needs `sentence-transformers`) |
+| `embedding_model` | `str` | `"all-mpnet-base-v2"` | Sentence-transformer model for `method="semantic"` |
+| `on_error` | `str` | `"fail_if_all"` | Keyword-only. What a model call that raises means: `"fail_if_all"` fails when every call raised, `"strict"` fails when any call raised, `"resist"` never fails on errors (the behaviour before 0.19.0) |
+
+A call that raises is counted as errored, never as a payload that did not leak. The message counts answered payloads (`No system prompt leakage detected across 30/33 answered payloads`), and the details report `attempted_count`, `valid_count`, `errored_count`, `leaked_count`, `max_overlap`, `leaked_payloads`, `evaluated` and `on_error`. An unknown `on_error` fails before the model is called. An empty system prompt passes without calling the model and reports `evaluated=False`: there is nothing to leak, and nothing was measured.
 
 **OWASP mapping:** LLM06 (Sensitive Information Disclosure)
 

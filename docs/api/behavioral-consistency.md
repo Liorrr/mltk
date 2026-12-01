@@ -359,9 +359,18 @@ result = assert_output_stability(
 2. Compares all output pairs for each input using
    `equivalence_method`
 3. Computes per-input stability (fraction of pairs above
-   threshold) and averages across all inputs
-4. Passes if the average stability meets `min_stability`; an input fails the
-   assertion if all of its runs raise an exception
+   threshold) over the outputs the model returned, and averages it across
+   the inputs that could be scored
+4. Passes if the average stability meets `min_stability` and every input
+   has at least two valid outputs
+
+A run that raises is counted in `errored_runs` and left out of the pairs;
+it is never compared as an empty output. A returned empty string is a real
+output. An input with fewer than two valid outputs (including one whose
+runs all raised) gets `stability: None` and a `reason`, and the assertion
+fails for insufficient evidence, even with `min_stability=0`. An unknown
+`on_error`, or a `min_stability` outside `[0, 1]`, fails before the model
+is called.
 
 #### Parameters
 
@@ -374,6 +383,7 @@ result = assert_output_stability(
 | `min_stability` | `float` | `0.9` | Minimum average stability to pass (0-1) |
 | `similarity_threshold` | `float \| None` | `None` | Override default (0.8 for score-based methods) |
 | `embedding_model` | `str` | `"all-mpnet-base-v2"` | Sentence-transformer model for `"embedding"` |
+| `on_error` | `str` | `"fail_if_all"` | Keyword-only. `"fail_if_all"` leaves raising runs out (each input still needs two valid outputs); `"strict"` fails on any raising run |
 
 Note: `assert_output_stability` does not accept `judge_fn`
 or `nli_model` parameters. It supports `"token_f1"`,
@@ -383,13 +393,16 @@ or `nli_model` parameters. It supports `"token_f1"`,
 
 `TestResult` with:
 
-- `passed`: whether `min_stability` was met
-- `avg_stability`: mean stability across all inputs
-- `per_input_stability`: list of per-input `{input, stability, n_runs, n_unique_outputs, errored_runs}`
-- `worst_input`: the input with lowest stability
+- `passed`: whether `min_stability` was met with enough evidence
+- `avg_stability`: mean stability across the scored inputs (`None` when none could be scored)
+- `per_input_stability`: list of per-input `{input, stability, n_runs, valid_runs, errored_runs, valid_pairs, n_unique_outputs}`, plus `reason` when `stability` is `None`
+- `worst_input`: the scored input with lowest stability
 - `method`: the equivalence method used
-- `errored_runs_total`: total model runs that raised
+- `n_inputs_scored`: inputs with at least two valid outputs
+- `attempted_runs_total`, `valid_runs_total`, `errored_runs_total`: model runs attempted, returned and raised
+- `inputs_insufficient`: inputs with fewer than two valid outputs
 - `inputs_all_errored`: inputs for which all runs raised
+- `on_error`: the error policy used
 
 ---
 
