@@ -88,7 +88,8 @@ A key mltk does not read is an error, not something to skip:
 - **At load time**, `load_test_suite` (and so `mltk test`) raises
   `ValueError` for an unknown top-level key, an unknown key in a test
   entry (a misspelled `parms:` would otherwise drop every parameter), or a
-  `params` value that is not a mapping. The message names the key and
+  `params` value that is not a mapping (an empty `params:` still means no
+  parameters). The message names the key and
   lists the valid ones. `mltk test` prints it as one line and exits
   with code 1.
 - **At run time**, a test whose `params` hold a key its assertion does not
