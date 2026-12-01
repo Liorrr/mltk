@@ -51,6 +51,10 @@ from mltk.scan.finding import ScanFinding
 from mltk.scan.scanners import BUILTIN_SCANNERS
 from mltk.scan.scanners.base import Scanner
 
+# Values ScanConfig.sample_strategy accepts.  Any value other than
+# "stratified" used to fall through to random sampling silently.
+_SAMPLE_STRATEGIES = ("stratified", "random")
+
 __all__ = ["ScanEngine", "ScanReport"]
 
 logger = logging.getLogger(__name__)
@@ -347,6 +351,11 @@ class ScanReport:
             f"{skipped_note} | "
             f"{self.duration_ms:.1f}ms"
         )
+        if not self.scanners_run:
+            lines.append(
+                "No scanner ran: the scan checked nothing"
+                " (exit code 2)."
+            )
         lines.append("")
 
         # Findings
@@ -410,14 +419,19 @@ class ScanReport:
         """Process exit code for CLI usage.
 
         Returns:
-            - ``0`` -- no findings (clean scan).
+            - ``0`` -- at least one scanner ran and nothing was
+              found (clean scan).
             - ``1`` -- findings were discovered.
-            - ``2`` -- at least one scanner errored.
+            - ``2`` -- at least one scanner errored, or no scanner
+              ran (every selected scanner was skipped), so the
+              scan checked nothing.
         """
         if self.scanners_errored:
             return 2
         if self.findings:
             return 1
+        if not self.scanners_run:
+            return 2
         return 0
 
 
@@ -438,6 +452,16 @@ class ScanEngine:
         extra_scanners: Additional scanner classes to run
             alongside the built-in ones.
 
+    Raises:
+        ValueError: If the config names a scanner that is
+            neither built in nor in ``extra_scanners`` (in
+            ``enabled_scanners``, ``disabled_scanners`` or
+            ``scanner_config``), sets both scanner filters,
+            passes an empty ``enabled_scanners`` list, or uses
+            an unknown ``sample_strategy``.
+        TypeError: If a scanner filter is a string rather than
+            a list of names.
+
     Example::
 
         engine = ScanEngine()
@@ -456,6 +480,75 @@ class ScanEngine:
         )
         if extra_scanners:
             self._scanner_classes.extend(extra_scanners)
+        self._validate_config()
+
+    def _validate_config(self) -> None:
+        """Refuse config values that would otherwise be ignored.
+
+        A misspelled scanner name used to match nothing, so the
+        scan ran fewer scanners (or none) and still reported a
+        clean result.
+        """
+        cfg = self._config
+        valid = sorted({cls.name for cls in self._scanner_classes})
+        valid_str = ", ".join(valid)
+
+        for field_name in ("enabled_scanners", "disabled_scanners"):
+            names = getattr(cfg, field_name)
+            if names is None:
+                continue
+            if isinstance(names, str) or not isinstance(
+                names, (list, tuple, set, frozenset),
+            ):
+                raise TypeError(
+                    f"ScanConfig.{field_name} must be a list of "
+                    f"scanner names, got {type(names).__name__}. "
+                    f"Valid names: {valid_str}"
+                )
+            unknown = sorted(
+                {str(n) for n in names} - set(valid)
+            )
+            if unknown:
+                raise ValueError(
+                    f"Unknown scanner name(s) in "
+                    f"ScanConfig.{field_name}: "
+                    f"{', '.join(unknown)}. "
+                    f"Valid names: {valid_str}"
+                )
+
+        if (
+            cfg.enabled_scanners is not None
+            and cfg.disabled_scanners is not None
+        ):
+            raise ValueError(
+                "ScanConfig.enabled_scanners and "
+                "ScanConfig.disabled_scanners are mutually "
+                "exclusive; set only one."
+            )
+        if cfg.enabled_scanners is not None and not cfg.enabled_scanners:
+            raise ValueError(
+                "ScanConfig.enabled_scanners is empty, so no "
+                "scanner would run. Omit it to run every "
+                f"scanner, or name some: {valid_str}"
+            )
+
+        unknown_cfg = sorted(
+            {str(k) for k in cfg.scanner_config} - set(valid)
+        )
+        if unknown_cfg:
+            raise ValueError(
+                f"Unknown scanner name(s) in "
+                f"ScanConfig.scanner_config: "
+                f"{', '.join(unknown_cfg)}. "
+                f"Valid names: {valid_str}"
+            )
+
+        if cfg.sample_strategy not in _SAMPLE_STRATEGIES:
+            raise ValueError(
+                f"Unknown ScanConfig.sample_strategy "
+                f"{cfg.sample_strategy!r}. Valid values: "
+                f"{', '.join(_SAMPLE_STRATEGIES)}"
+            )
 
     def scan(
         self,

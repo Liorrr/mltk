@@ -24,6 +24,7 @@ try:
     from mltk.scan.config import ScanConfig
     from mltk.scan.engine import ScanEngine, ScanReport
     from mltk.scan.finding import ScanFinding  # noqa: F401
+    from mltk.scan.scanners import BUILTIN_SCANNERS
     _HAS_SCAN = True
 except ImportError:
     _HAS_SCAN = False
@@ -121,8 +122,9 @@ class TestScanEngineIntegration:
             time.sleep(2.0)
             return np.zeros(len(x), dtype=int)
 
+        # Disable every scanner so only context building runs.
         cfg = ScanConfig(
-            enabled_scanners=[],
+            disabled_scanners=[c.name for c in BUILTIN_SCANNERS],
             per_scanner_timeout=0.05,
         )
         engine = ScanEngine(config=cfg)

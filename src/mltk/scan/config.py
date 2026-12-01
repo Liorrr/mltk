@@ -58,9 +58,10 @@ class ScanConfig:
             are sampled down to this size (preserving label
             distribution for classifiers).
         sample_strategy: How to sample when rows exceed
-            ``max_scan_rows``.  ``"stratified"`` preserves
-            class proportions; regressors use quantile-binned
-            y for stratification.
+            ``max_scan_rows``: ``"stratified"`` or ``"random"``.
+            ``"stratified"`` preserves class proportions;
+            regressors use quantile-binned y for
+            stratification.  Any other value is refused.
         time_budget_seconds: Total wall-clock budget for the
             entire scan.  The engine stops launching new
             scanners once this is exceeded.
@@ -80,12 +81,18 @@ class ScanConfig:
         warning_drop: Performance drop (absolute) from
             overall that triggers a WARNING finding.
         scanner_config: Per-scanner overrides as a dict of
-            ``{scanner_name: {param: value}}``.
+            ``{scanner_name: {param: value}}``.  Keys must
+            name a scanner the engine knows.
         enabled_scanners: If set, ONLY these scanners run.
+            Must be a non-empty list of known scanner names.
             Mutually exclusive with ``disabled_scanners``.
         disabled_scanners: If set, these scanners are
-            skipped.  Mutually exclusive with
-            ``enabled_scanners``.
+            skipped.  Must name known scanners.  Mutually
+            exclusive with ``enabled_scanners``.
+
+    :class:`~mltk.scan.engine.ScanEngine` checks these values
+    when it is built and raises ``ValueError`` (or ``TypeError``
+    for a bare string filter) instead of ignoring them.
     """
 
     max_scan_rows: int = 10_000

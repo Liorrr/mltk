@@ -180,8 +180,8 @@ class TestTopLevelFields:
         assert data["exit_code"] == 2
 
     def test_exit_code_clean(self):
-        """exit_code is 0 for clean scan."""
-        report = ScanReport()
+        """exit_code is 0 for a clean scan where a scanner ran."""
+        report = ScanReport(scanners_run=["data"])
         data = json.loads(report.to_json())
         assert data["exit_code"] == 0
 
@@ -314,4 +314,5 @@ class TestEmptyReport:
         data = json.loads(report.to_json())
         assert data["findings"] == []
         assert data["scanners_run"] == []
-        assert data["exit_code"] == 0
+        # No scanner ran, so the scan checked nothing: not clean.
+        assert data["exit_code"] == 2

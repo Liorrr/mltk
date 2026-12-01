@@ -1123,7 +1123,8 @@ quality:
 
             0  No findings (model looks clean)
             1  One or more findings detected
-            2  Scan error (model/data could not be loaded)
+            2  Scan error: model/data could not be loaded, a
+               scanner errored, or no scanner ran
 
         Example::
 
