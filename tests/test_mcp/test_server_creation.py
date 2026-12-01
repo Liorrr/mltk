@@ -120,7 +120,7 @@ class TestServerCreation:
             "mcp.server.mcpserver": None,
         }):
             module = _reloaded_server()
-            with pytest.raises(ImportError, match=r"1\.21 or later") as exc:
+            with pytest.raises(ImportError, match=r"1\.21\.1 or later") as exc:
                 module.create_server()
         _reloaded_server()  # back to the 1.x mock for later tests
         assert 'pip install "mlspec[mcp]"' in str(exc.value)

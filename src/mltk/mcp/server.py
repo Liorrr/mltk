@@ -393,7 +393,7 @@ def create_server() -> FastMCP:
     if FastMCP is None:
         detail = f" ({_MCP_IMPORT_ERROR})" if _MCP_IMPORT_ERROR else ""
         raise ImportError(
-            "The 'mcp' package (1.21 or later) is required. "
+            "The 'mcp' package (1.21.1 or later) is required. "
             "Install with: pip install \"mlspec[mcp]\"" + detail
         )
     if _MCP_SDK_V2:

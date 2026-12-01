@@ -6,7 +6,7 @@ solver/scorer evaluation, inspect and import datasets, turn scan findings
 into suggestions, pull requests and issues, scan container images, and
 format results as a report.
 
-**Since:** v0.9.0
+**Since:** v0.11.1
 
 **Module:** `mltk.mcp`
 
@@ -53,7 +53,7 @@ them:
 pip install "mlspec[mcp]"
 ```
 
-The extra installs the MCP Python SDK (`mcp`, 1.21 or later; 1.x and 2.x
+The extra installs the MCP Python SDK (`mcp`, 1.21.1 or later; 1.x and 2.x
 both work) and `jsonschema`.
 
 **Step 2 — Add `.mcp.json` to your project root:**
@@ -548,8 +548,9 @@ Open an issue for a finding, skipping it when a matching issue exists.
 | Asana | `{"token": "...", "workspace_gid": "..."}` |
 | Linear | `{"api_key": "...", "team_id": "..."}` |
 
-The response has `issue_key`, `issue_url` and `linked_pr`. Both issue
-fields are `null` when deduplication skipped the issue.
+The response has `issue_key`, `issue_url` and `linked_pr`. `issue_url`
+is the same value as `issue_key` (the key or ID the tracker returned), not
+a link. Both are `null` when deduplication skipped the issue.
 
 !!! warning "Credentials"
     `config_json` carries tokens as a tool argument, so they pass through

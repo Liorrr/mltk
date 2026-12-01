@@ -49,7 +49,7 @@ llm = []  # lightweight (numpy only), future: detoxify
 embedding = ["sentence-transformers>=2.5"]  # embedding-based LLM similarity evaluation (2.5+: revision= pins)
 nli = ["sentence-transformers>=2.5"]  # NLI cross-encoder for bidirectional entailment (2.5+: CrossEncoder revision=)
 ner = ["presidio-analyzer>=2.2", "spacy>=3.4.4"]  # NER-based PII detection (names, orgs, locations)
-mcp = ["mcp>=1.21,<3", "jsonschema>=4.0"]  # MCP server SDK (1.x FastMCP or 2.x MCPServer) + tool schema validation
+mcp = ["mcp>=1.21.1,<3", "jsonschema>=4.0"]  # MCP server SDK (1.x FastMCP or 2.x MCPServer) + tool schema validation
 multimodal = ["Pillow>=9.0", "scikit-image>=0.20"]  # Multimodal image-text evaluation
 onnx = ["onnxruntime>=1.23"]  # ONNX Runtime for assert_onnx_valid and ONNX model loading
 clip = ["open-clip-torch>=2.24", "Pillow>=9.0"]  # CLIPScore image-text similarity
