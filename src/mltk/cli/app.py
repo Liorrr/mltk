@@ -1299,6 +1299,11 @@ quality:
             "table", "--format",
             help="Output format: 'table' (human-readable) or 'json' (machine-readable)",
         ),
+        domain: str = typer.Option(
+            "", "--domain",
+            help="List only one domain: a domain key (e.g. 'llm') or its "
+            "display label, case-insensitive",
+        ),
     ) -> None:
         """List all available mltk assertions.
 
@@ -1311,10 +1316,11 @@ quality:
             mltk list
             mltk list drift
             mltk list --format json
+            mltk list --domain llm
         """
         import json as _json
 
-        from mltk.cli._discovery import discover_assertions
+        from mltk.cli._discovery import DOMAIN_KEYS, discover_assertions, resolve_domain
 
         fmt = output_format.strip().lower()
         if fmt not in ("table", "json"):
@@ -1324,7 +1330,14 @@ quality:
             )
             raise typer.Exit(1)
 
-        entries = discover_assertions(filter_keyword)
+        if domain.strip() and resolve_domain(domain) is None:
+            print(  # noqa: T201
+                f"Unknown domain: {domain!r}. "
+                f"Valid domains: {', '.join(DOMAIN_KEYS)}."
+            )
+            raise typer.Exit(1)
+
+        entries = discover_assertions(filter_keyword, domain=domain or None)
         total = sum(len(v) for v in entries.values())
 
         if fmt == "json":

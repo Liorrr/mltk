@@ -262,11 +262,13 @@ def test_import_golden_requires_target_column(tmp_path: Path) -> None:
     assert "golden-target-column" in _combined_output(result).lower()
 
 
-def test_import_judge_without_golden_warns() -> None:
+def test_import_judge_without_golden_refused() -> None:
+    # --judge used to warn and continue; it is now refused like the
+    # mltk_import MCP tool (see test_import_golden_refusal.py).
     result = _run_cli("import", TINY_CSV_REL, "--judge", "--no-emit")
 
-    assert result.returncode == 0, _combined_output(result)
-    assert "no effect without --golden" in _combined_output(result).lower()
+    assert result.returncode == 1, _combined_output(result)
+    assert "--judge requires --golden" in _combined_output(result)
 
 
 def test_import_register_saves_to_dataset_dir(

@@ -113,6 +113,29 @@ def import_dataset(
     ] = False,
 ) -> None:
     """Import a dataset, preview mapping, build a suite, and emit pytest."""
+    # An empty --golden counts as unset, as in the mltk_import MCP tool.
+    if golden is not None and not golden.strip():
+        golden = None
+    if golden is None:
+        orphans = [
+            flag
+            for flag, given in (
+                ("--judge", judge),
+                ("--golden-target-column", golden_target_column),
+                ("--golden-key", golden_key),
+                ("--golden-key-column", golden_key_column),
+            )
+            if given
+        ]
+        if orphans:
+            print(  # noqa: T201
+                ", ".join(orphans)
+                + (" requires" if len(orphans) == 1 else " require")
+                + " --golden, which was not set. "
+                "Pass --golden, or drop the option."
+            )
+            raise typer.Exit(1)
+
     try:
         from mltk.importer.classify import classify_task
         from mltk.importer.codegen import generate_pytest
@@ -187,8 +210,6 @@ def import_dataset(
             golden_key=golden_key_column,
             judge=judge,
         )
-    elif judge:
-        print("warning: --judge has no effect without --golden.")  # noqa: T201
 
     suite = build_suite(eval_dataset, result.mapping, task_type)
     print(  # noqa: T201

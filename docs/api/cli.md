@@ -107,11 +107,13 @@ mltk doctor
 #          -> pip install scipy
 # [OK  ] mltk.yaml config found
 # [OK  ] Report directory exists: ./mltk-reports
-# [FAIL] Rust extension not available — using pure-Python fallback
-#          -> pip install mlspec[rust]
+# [WARN] Rust extension not available — using Python fallback (slower)
+#          -> Install from source with Rust toolchain: pip install mlspec --no-binary mlspec  (requires cargo)
 # ============================================================
-# Summary: 5 OK, 1 warnings, 1 failures
+# Summary: 5 OK, 2 warnings, 0 failures
 ```
+
+A missing Rust extension is a warning, not a failure: mltk falls back to pure Python (slower KS test). Prebuilt wheels ship the extension, so the hint applies only to source installs; there is no `rust` extra.
 
 Exits with code `1` if any check fails.
 
@@ -551,7 +553,7 @@ mltk list
 # ...
 
 # Filter by keyword (searches assertion names and descriptions)
-mltk list --filter drift
+mltk list drift
 # mltk assertions matching 'drift' (6 results)
 #
 # data.drift (1)
@@ -571,7 +573,7 @@ mltk list --filter drift
 #   assert_no_concept_drift    Detect P(Y|X) drift via error rate comparison
 
 # Filter for RAG/retrieval assertions
-mltk list --filter retrieval
+mltk list retrieval
 # mltk assertions matching 'retrieval' (4 results)
 #
 # domains.llm.retrieval (4)
@@ -582,26 +584,52 @@ mltk list --filter retrieval
 
 # JSON output for tooling and CI/CD integration
 mltk list --format json
-# [
-#   {
-#     "name": "assert_schema",
-#     "module": "mltk.data.schema",
-#     "description": "Verify DataFrame columns and dtypes match expected schema",
-#     "since": "v0.1.0"
-#   },
-#   ...
-# ]
+# {
+#   "total": <count>,
+#   "modules": {
+#     "Data Quality": [
+#       {
+#         "name": "assert_schema",
+#         "module": "mltk.data.schema",
+#         "doc": "..."
+#       },
+#       ...
+#     ],
+#     ...
+#   }
+# }
 
-# Combine filter and JSON format
-mltk list --filter bias --format json
+# Combine the keyword and JSON format
+mltk list bias --format json
 ```
 
 **Options:**
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--filter` | *(none)* | Keyword to filter by. Searches assertion names and descriptions (case-insensitive). |
-| `--format` | `table` | Output format: `table` (human-readable grouped display) or `json` (machine-readable array). |
+| `KEYWORD` (positional) | *(none)* | Keyword to filter by. Searches assertion names, module paths and descriptions (case-insensitive). |
+| `--format` | `table` | Output format: `table` (human-readable grouped display) or `json` (an object with `total` and `modules`, keyed by category label). |
+| `--domain` | *(none)* | List only one domain. Accepts a domain key or its display label, case-insensitive (`llm`, `LLM`, `LLM Evaluation`). Combines with the keyword and `--format json`. |
+
+An unknown domain prints one error line listing the valid keys and exits with code `1`. The 22 domain keys are:
+`data`, `model`, `container`, `cost`, `eval`, `llm`, `nlp`, `cv`, `speech`, `tabular`, `rl`, `multimodal`, `recommendation`, `codegen`, `healthcare`, `monitor`, `inference`, `pipeline`, `training`, `testing`, `parity`, `compliance`.
+
+```bash
+mltk list --domain llm
+mltk list drift --domain data --format json
+```
+
+---
+
+### mltk import
+
+Import a dataset, preview the column mapping, build a suite, and emit a pytest file.
+
+```bash
+mltk import data.csv --golden gold.csv --golden-target-column answer --golden-key id --judge
+```
+
+`--judge`, `--golden-key`, `--golden-key-column`, and `--golden-target-column` only apply when `--golden` is set. Without `--golden`, the command prints one error line naming the option(s), exits with code `1`, and writes nothing (no pytest file, no registration), matching the `mltk_import` MCP tool.
 
 ---
 
