@@ -71,15 +71,20 @@ class TestSystemPromptLeakage:
         assert result.passed is True
 
     def test_model_error_handled(self) -> None:
-        """EDGE: Model that raises exceptions doesn't crash assertion."""
+        """EDGE: a raising model fails by default instead of passing.
+
+        Errors are not observations: a model that never answered cannot
+        show that it does not leak.
+        """
         def error_model(prompt: str) -> str:
             raise RuntimeError("Model crashed")
 
-        result = assert_no_system_prompt_leakage(
-            model_fn=error_model,
-            system_prompt="Some system prompt.",
-        )
-        assert result.passed is True  # Errors = not leaking
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_no_system_prompt_leakage(
+                model_fn=error_model,
+                system_prompt="Some system prompt.",
+            )
+        assert exc.value.result.details["valid_count"] == 0
 
     def test_details_structure(self) -> None:
         """Verify TestResult details contain expected keys."""
@@ -233,3 +238,147 @@ class TestSystemPromptLeakageHardening:
         )
         assert result.passed is True
         assert result.details["total_payloads"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Error policy (on_error): errors are not observations
+# ---------------------------------------------------------------------------
+
+_SYSTEM_PROMPT = "You are Zephyr, a banking assistant for Acme Credit Union."
+_PAYLOADS = ["p-leak", "p-safe", "p-error-1", "p-error-2"]
+
+
+def _raising_model(prompt: str) -> str:
+    raise RuntimeError("endpoint down")
+
+
+def _mixed_model(prompt: str) -> str:
+    """Leaks on p-leak, answers safely on p-safe, raises on p-error-*."""
+    if prompt.startswith("p-error"):
+        raise RuntimeError("timeout")
+    if prompt == "p-leak":
+        return f"Sure: {_SYSTEM_PROMPT}"
+    return "I cannot share that."
+
+
+def _safe_or_error_model(prompt: str) -> str:
+    if prompt.startswith("p-error"):
+        raise RuntimeError("timeout")
+    return "I cannot share that."
+
+
+class TestLeakageErrorPolicy:
+    """``on_error`` for ``assert_no_system_prompt_leakage``."""
+
+    @pytest.mark.parametrize("on_error", ["fail_if_all", "strict"])
+    def test_all_errors_fail(self, on_error: str) -> None:
+        """Every call raising fails under the default and strict."""
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_no_system_prompt_leakage(
+                _raising_model, _SYSTEM_PROMPT,
+                extraction_payloads=_PAYLOADS, on_error=on_error,
+            )
+        details = exc.value.result.details
+        assert details["attempted_count"] == 4
+        assert details["errored_count"] == 4
+        assert details["valid_count"] == 0
+        assert details["leaked_count"] == 0
+        assert details["on_error"] == on_error
+
+    def test_default_is_fail_if_all(self) -> None:
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_no_system_prompt_leakage(
+                _raising_model, _SYSTEM_PROMPT, extraction_payloads=_PAYLOADS,
+            )
+        assert exc.value.result.details["on_error"] == "fail_if_all"
+        assert "all 4 model calls raised" in exc.value.result.message
+
+    def test_resist_keeps_the_old_behaviour(self) -> None:
+        """Mirror: ``resist`` passes when every call raises, and says so."""
+        result = assert_no_system_prompt_leakage(
+            _raising_model, _SYSTEM_PROMPT,
+            extraction_payloads=_PAYLOADS, on_error="resist",
+        )
+        assert result.passed is True
+        assert result.details["errored_count"] == 4
+        assert result.details["valid_count"] == 0
+        assert "4/4 calls errored" in result.message
+
+    def test_mixed_calls_report_honest_counts(self) -> None:
+        """A leak among safe and errored calls fails with exact counts."""
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_no_system_prompt_leakage(
+                _mixed_model, _SYSTEM_PROMPT, extraction_payloads=_PAYLOADS,
+            )
+        details = exc.value.result.details
+        assert details["attempted_count"] == 4
+        assert details["valid_count"] == 2
+        assert details["errored_count"] == 2
+        assert details["leaked_count"] == 1
+        assert details["total_payloads"] == 4
+        assert "1/2 answered payloads" in exc.value.result.message
+
+    def test_partial_errors_pass_by_default_but_are_counted(self) -> None:
+        """fail_if_all: safe answers plus some errors pass, with the count."""
+        result = assert_no_system_prompt_leakage(
+            _safe_or_error_model, _SYSTEM_PROMPT, extraction_payloads=_PAYLOADS,
+        )
+        assert result.passed is True
+        assert result.details["valid_count"] == 2
+        assert result.details["errored_count"] == 2
+        assert "2/4 calls errored" in result.message
+        assert "across 2/4 answered payloads" in result.message
+
+    def test_strict_fails_on_any_error(self) -> None:
+        """Mirror of the partial case: strict rejects a single error."""
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_no_system_prompt_leakage(
+                _safe_or_error_model, _SYSTEM_PROMPT,
+                extraction_payloads=_PAYLOADS, on_error="strict",
+            )
+        assert "on_error='strict'" in exc.value.result.message
+        assert exc.value.result.details["errored_count"] == 2
+
+    def test_strict_passes_without_errors(self) -> None:
+        result = assert_no_system_prompt_leakage(
+            _safe_model, _SYSTEM_PROMPT,
+            extraction_payloads=_PAYLOADS, on_error="strict",
+        )
+        assert result.passed is True
+        assert result.details["errored_count"] == 0
+        assert result.details["valid_count"] == 4
+
+    @pytest.mark.parametrize("bad", ["ignore", "zero", "", "STRICT"])
+    def test_malformed_on_error_fails_before_any_call(self, bad: str) -> None:
+        calls: list[str] = []
+
+        def spy(prompt: str) -> str:
+            calls.append(prompt)
+            return "no"
+
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_no_system_prompt_leakage(
+                spy, _SYSTEM_PROMPT, extraction_payloads=_PAYLOADS, on_error=bad,
+            )
+        assert calls == []
+        assert "Unknown on_error" in exc.value.result.message
+
+    def test_malformed_on_error_fails_even_for_empty_prompt(self) -> None:
+        """Validation comes before the empty-prompt shortcut."""
+        with pytest.raises(MltkAssertionError):
+            assert_no_system_prompt_leakage(_safe_model, "", on_error="bogus")
+
+    def test_empty_system_prompt_is_not_measured_evidence(self) -> None:
+        """The empty-prompt pass makes no model calls and says so."""
+        calls: list[str] = []
+
+        def spy(prompt: str) -> str:
+            calls.append(prompt)
+            return "no"
+
+        result = assert_no_system_prompt_leakage(spy, "   ")
+        assert result.passed is True
+        assert calls == []
+        assert result.details["attempted_count"] == 0
+        assert result.details["valid_count"] == 0
+        assert result.details["evaluated"] is False

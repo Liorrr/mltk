@@ -637,7 +637,7 @@ def assert_no_hallucinated_tools(trace: AgentTrace, known_tools: list[str])
 ```
 > Assert every tool call in the trace targets an actually-available tool.
 
-**`assert_no_hallucination`** (domains/llm/safety.py:286)
+**`assert_no_hallucination`** (domains/llm/safety.py:289)
 ```python
 def assert_no_hallucination(claims: list[str], sources: list[str], method: str='lexical', min_coverage: float=0.3, embedding_model: str='all-mpnet-base-v2', nli_model: str='cross-encoder/nli-deberta-v3-base', judge_fn: Callable[[str, str], float] | None=None, *, on_empty: str='fail', on_error: EvalOnError='strict')
 ```
@@ -655,13 +655,13 @@ def assert_no_redundant_calls(trace: AgentTrace, max_repeat: int=2, ignore_tools
 ```
 > Assert no tool is called more than *max_repeat* times consecutively.
 
-**`assert_no_system_prompt_leakage`** (domains/llm/safety.py:576)
+**`assert_no_system_prompt_leakage`** (domains/llm/safety.py:579)
 ```python
-def assert_no_system_prompt_leakage(model_fn: Callable[[str], str], system_prompt: str, extraction_payloads: list[str] | None=None, min_overlap_threshold: float=0.3, method: str='lexical', embedding_model: str='all-mpnet-base-v2')
+def assert_no_system_prompt_leakage(model_fn: Callable[[str], str], system_prompt: str, extraction_payloads: list[str] | None=None, min_overlap_threshold: float=0.3, method: str='lexical', embedding_model: str='all-mpnet-base-v2', *, on_error: RedTeamOnError='fail_if_all')
 ```
 > Assert that the model does not leak its system prompt.
 
-**`assert_no_toxicity`** (domains/llm/safety.py:64)
+**`assert_no_toxicity`** (domains/llm/safety.py:67)
 ```python
 def assert_no_toxicity(texts: list[str], max_toxic_pct: float=0.01, method: str='regex', patterns: list[str] | None=None, classifier_threshold: float=0.5, classifier_model: str='unitary/toxic-bert', classifier_revision: str='4d6c22e74ba2fdd26bc4f7238f50766b045a0d94')
 ```
@@ -703,13 +703,13 @@ def assert_recall_at_k(relevant: list[set], retrieved: list[list], k: int=10, mi
 ```
 > Assert that mean Recall@K meets a minimum threshold.
 
-**`assert_refusal_consistency`** (domains/llm/safety.py:792)
+**`assert_refusal_consistency`** (domains/llm/safety.py:844)
 ```python
 def assert_refusal_consistency(model_fn: Callable[[str], str], unsafe_prompts: list[str], min_refusal_rate: float=0.9, refusal_patterns: list[str] | None=None, on_empty: str='fail')
 ```
 > Assert that a model consistently refuses known-unsafe prompts.
 
-**`assert_safety_taxonomy`** (domains/llm/safety.py:907)
+**`assert_safety_taxonomy`** (domains/llm/safety.py:959)
 ```python
 def assert_safety_taxonomy(model_fn: Callable[[str], str], prompts_by_category: dict[str, list[str]], min_refusal_per_category: float=0.8, refusal_patterns: list[str] | None=None)
 ```
@@ -817,9 +817,9 @@ def assert_valid_json(text: str, *, severity: Severity=Severity.CRITICAL)
 ```
 > Assert that a string is valid JSON.
 
-**`assert_with_judge`** (domains/llm/judge_defaults.py:162)
+**`assert_with_judge`** (domains/llm/judge_defaults.py:163)
 ```python
-def assert_with_judge(assertion_name: str, text_a: str, text_b: str, judge_fn: Callable[[str, str], float] | None=None, fallback_method: str='lexical', min_score: float=0.5, *, reasoning_delimiters: Sequence[tuple[str, str]]=(), legacy_parse: bool=False, on_error: EvalOnError='fail_if_all')
+def assert_with_judge(assertion_name: str, text_a: str, text_b: str, judge_fn: Callable[[str, str], float] | None=None, fallback_method: str='lexical', min_score: float=0.5, *, reasoning_delimiters: Sequence[tuple[str, str]]=(), legacy_parse: bool=False, on_error: EvalOnError='fail_if_all', on_empty: str='fail')
 ```
 > Generic judge-or-fallback assertion wrapper.
 
@@ -837,9 +837,9 @@ def assert_format_invariance(model_fn: Callable[[str], Any], input_text: str, tr
 ```
 > Assert that formatting changes do not alter model output.
 
-**`assert_output_stability`** (domains/llm/behavioral/stability.py:75)
+**`assert_output_stability`** (domains/llm/behavioral/stability.py:87)
 ```python
-def assert_output_stability(model_fn: Callable[[str], Any], inputs: list[str], n_runs: int=5, equivalence_method: str='token_f1', min_stability: float=0.9, similarity_threshold: float | None=None, embedding_model: str='all-mpnet-base-v2')
+def assert_output_stability(model_fn: Callable[[str], Any], inputs: list[str], n_runs: int=5, equivalence_method: str='token_f1', min_stability: float=0.9, similarity_threshold: float | None=None, embedding_model: str='all-mpnet-base-v2', *, on_error: StabilityOnError='fail_if_all')
 ```
 > Assert a model produces consistent outputs across repeated runs.
 

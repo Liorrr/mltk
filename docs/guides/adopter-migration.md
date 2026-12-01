@@ -4,8 +4,9 @@ This guide describes the implemented evaluation and assertion changes relative
 to the v0.16.0 baseline. Review judge response formats, numeric judge
 callbacks, empty judge inputs, stored-output identities, empty refusal
 datasets, consumers of semantic-equivalence results, trace budget and trace
-quality checks, face FAR thresholds, non-ASCII ROUGE scores and pairwise judge
-errors when adopting these changes.
+quality checks, face FAR thresholds, non-ASCII ROUGE scores, pairwise judge
+errors, system-prompt leakage and output-stability error handling, and empty
+`assert_with_judge` inputs when adopting these changes.
 
 ## Numeric judge parsing
 
@@ -478,3 +479,78 @@ Reasoning blocks are removed before the verdict is read, as for the score
 judges: `<think>maybe a tie</think>A` is an A win (it used to count as a tie
 because the reasoning named one). Pass `reasoning_delimiters` for other
 reasoning tags; an unbalanced block is a judge error.
+
+## Model errors are not leak-free answers
+
+`assert_no_system_prompt_leakage` used to count a model call that raised as
+a payload that did not leak, so an endpoint that was down passed. Errors are
+now counted separately and `on_error` decides what they mean: `"fail_if_all"`
+(the default) fails when every call raised, `"strict"` fails on any error,
+and `"resist"` keeps the old verdict.
+
+```python
+from mltk.domains.llm import assert_no_system_prompt_leakage
+
+
+def down(prompt: str) -> str:
+    raise TimeoutError("endpoint down")
+
+
+result = assert_no_system_prompt_leakage(
+    down, "You are a support bot.", on_error="resist",
+)
+assert result.passed  # the old verdict, now explicit
+assert result.details["valid_count"] == 0
+assert result.details["errored_count"] == result.details["attempted_count"]
+```
+
+## Stability compares only returned outputs
+
+`assert_output_stability` used to store a run that raised as an empty
+string and compare it with the other outputs. Raising runs are now left out,
+and every input needs two valid outputs. Verdicts can move either way:
+
+- One real answer plus errors used to be able to pass; it now fails for
+  insufficient evidence, even with `min_stability=0`.
+- Identical answers plus some errors used to fail, because each error
+  disagreed with the real answers; they now pass and the errors are reported.
+  Pass `on_error="strict"` to keep failing on any error.
+
+An unscored input reports `stability: None` with a `reason`, and
+`avg_stability` is `None` when no input could be scored, so check it before
+formatting it as a number.
+
+```python
+from mltk.domains.llm.behavioral import assert_output_stability
+
+calls = iter(["Paris", RuntimeError("timeout"), "Paris", "Paris"])
+
+
+def flaky(prompt: str) -> str:
+    item = next(calls)
+    if isinstance(item, Exception):
+        raise item
+    return item
+
+
+result = assert_output_stability(
+    flaky, ["Capital of France?"], n_runs=4,
+    equivalence_method="label_match", min_stability=1.0,
+)
+assert result.passed  # three valid, identical answers; one error reported
+assert result.details["errored_runs_total"] == 1
+```
+
+## An empty text_a fails assert_with_judge
+
+With no judge configured, `assert_with_judge` scored a `text_a` with no word
+tokens `1.0` and passed. It now takes `on_empty`: `"fail"` (the default) and
+`"skip"` act before any judge is called; `"pass"` keeps the old scoring (the
+judge, or the lexical fallback, scores the text as before).
+
+```python
+from mltk.domains.llm.judge_defaults import assert_with_judge
+
+result = assert_with_judge("faithfulness", "", "The reference.", on_empty="skip")
+assert result.details["skipped"] is True
+```

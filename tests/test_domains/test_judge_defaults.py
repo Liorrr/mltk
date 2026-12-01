@@ -501,12 +501,20 @@ class TestEdgeCases:
     """Additional edge case tests."""
 
     def test_empty_text_a_lexical(self) -> None:
-        """Empty text_a with lexical gives score 1.0."""
+        """Empty text_a fails by default; ``on_empty="pass"`` scores 1.0."""
+        with pytest.raises(MltkAssertionError):
+            assert_with_judge(
+                assertion_name="empty_a",
+                text_a="",
+                text_b="some reference text",
+                min_score=0.5,
+            )
         result = assert_with_judge(
             assertion_name="empty_a",
             text_a="",
             text_b="some reference text",
             min_score=0.5,
+            on_empty="pass",
         )
         assert result.passed is True
         assert result.details["score"] == 1.0
@@ -525,12 +533,20 @@ class TestEdgeCases:
         assert result.details["score"] == 0.0
 
     def test_both_empty_lexical(self) -> None:
-        """Both texts empty with lexical gives score 1.0."""
+        """Both texts empty fail by default; ``on_empty="pass"`` scores 1.0."""
+        with pytest.raises(MltkAssertionError):
+            assert_with_judge(
+                assertion_name="both_empty",
+                text_a="",
+                text_b="",
+                min_score=0.5,
+            )
         result = assert_with_judge(
             assertion_name="both_empty",
             text_a="",
             text_b="",
             min_score=0.5,
+            on_empty="pass",
         )
         assert result.passed is True
         assert result.details["score"] == 1.0
@@ -641,3 +657,101 @@ class TestThreadSafetyEdgeCases:
         assert len(errors) == 0
         for _judge, method in results:
             assert method in ("llm", "lexical")
+
+
+# -------------------------------------------------------------------
+# Empty text_a: an empty answer is not evidence of support
+# -------------------------------------------------------------------
+
+
+class TestAssertWithJudgeEmptyText:
+    """``on_empty`` for ``assert_with_judge``."""
+
+    @pytest.mark.parametrize("text_a", ["", "   ", "\n\t"])
+    def test_empty_text_fails_by_default_on_the_lexical_path(
+        self, text_a: str,
+    ) -> None:
+        """The lexical fallback used to score an empty text 1.0 and pass."""
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_with_judge("faithfulness", text_a, "The reference text.")
+        assert "Empty text_a" in exc.value.result.message
+
+    def test_empty_text_fails_before_the_judge_is_called(self) -> None:
+        calls: list[tuple[str, str]] = []
+
+        def judge(a: str, b: str) -> float:
+            calls.append((a, b))
+            return 1.0
+
+        with pytest.raises(MltkAssertionError):
+            assert_with_judge("faithfulness", "", "ref", judge_fn=judge)
+        assert calls == []
+
+    def test_empty_text_fails_before_the_default_judge_is_called(self) -> None:
+        calls: list[str] = []
+
+        def judge(prompt: str) -> str:
+            calls.append(prompt)
+            return "1.0"
+
+        configure_default_judge(judge)
+        with pytest.raises(MltkAssertionError):
+            assert_with_judge("faithfulness", "", "ref")
+        assert calls == []
+
+    def test_on_empty_pass_keeps_the_old_behaviour(self) -> None:
+        """Mirror: ``on_empty="pass"`` restores the legacy 1.0 pass."""
+        result = assert_with_judge(
+            "faithfulness", "", "The reference text.", on_empty="pass",
+        )
+        assert result.passed is True
+        assert result.details["score"] == 1.0
+        assert result.details["method"] == "lexical"
+
+    def test_on_empty_pass_still_asks_the_judge(self) -> None:
+        """Mirror: with a judge, ``"pass"`` scores as before, it does not
+        short-circuit to 1.0."""
+        calls: list[tuple[str, str]] = []
+
+        def low_judge(a: str, b: str) -> float:
+            calls.append((a, b))
+            return 0.1
+
+        with pytest.raises(MltkAssertionError) as exc:
+            assert_with_judge(
+                "faithfulness", "", "ref", judge_fn=low_judge, on_empty="pass",
+            )
+        assert calls == [("", "ref")]
+        assert exc.value.result.details["score"] == 0.1
+        assert exc.value.result.details["method"] == "llm"
+
+    def test_on_empty_skip_passes_at_info(self) -> None:
+        result = assert_with_judge(
+            "faithfulness", "", "The reference text.", on_empty="skip",
+        )
+        assert result.passed is True
+        assert result.details["skipped"] is True
+
+    def test_malformed_on_empty_fails_before_the_judge_is_called(self) -> None:
+        calls: list[tuple[str, str]] = []
+
+        def judge(a: str, b: str) -> float:
+            calls.append((a, b))
+            return 1.0
+
+        with pytest.raises(MltkAssertionError, match="Unknown on_empty"):
+            assert_with_judge(
+                "faithfulness", "answer", "ref", judge_fn=judge,
+                on_empty="ignore",
+            )
+        assert calls == []
+
+    def test_non_empty_text_is_unchanged(self) -> None:
+        """Mirror: a real text still scores by token overlap."""
+        result = assert_with_judge(
+            "faithfulness", "paris is the capital",
+            "paris is the capital of france",
+        )
+        assert result.passed is True
+        assert result.details["score"] == 1.0
+        assert result.details["method"] == "lexical"
