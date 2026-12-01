@@ -62,8 +62,11 @@ def _credited(prefix: str, *, dot_boundary: bool) -> bool:
                 return True
         elif name.startswith(prefix):
             return True
-    # A name built at runtime: accept when the constant part is consistent.
-    return any(prefix.startswith(d) or d.startswith(prefix) for d in DYNAMIC)
+    # A name built at runtime is d + <something>. Accept when every such name
+    # matches (d already starts with the matched form), or when some suffix
+    # could (prefix extends d; the runtime part is unknown).
+    matched_form = prefix + "." if dot_boundary else prefix
+    return any(d.startswith(matched_form) or prefix.startswith(d) for d in DYNAMIC)
 
 
 def _entries() -> list[tuple[str, str, bool]]:
@@ -100,6 +103,12 @@ def test_dead_prefix_is_detected() -> None:
     assert not _credited("model.regression", dot_boundary=False)
     assert not _credited("llm.agentic.no_forbidden", dot_boundary=True)
     assert _credited("llm.agentic.no_forbidden", dot_boundary=False)
+    # Runtime names: "model.bias." + method. A dot-boundary prefix that cuts
+    # a segment ("model.bi") matches none of them; plain startswith does.
+    assert "model.bias." in DYNAMIC
+    assert not _credited("model.bi", dot_boundary=True)
+    assert _credited("model.bi", dot_boundary=False)
+    assert _credited("model.bias", dot_boundary=True)
 
 
 def test_model_card_use_map_keys_are_emitted_groups() -> None:
