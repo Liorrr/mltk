@@ -7,7 +7,7 @@ JSON file per run, named `<date>-<version>-<platform>.json`.
 | Script | What it measures |
 |---|---|
 | `bench_drift.py` | The Rust and Python engines behind `mltk._rust` (`ks_test`, `psi`, `kl_divergence`, `js_divergence`, `wasserstein`, `cosine_similarity`) at n = 10,000, 100,000 and 1,000,000, with numpy-array and list inputs. |
-| `bench_pii.py` | `scan_pii_fast` with the Rust `regex` engine and the Python `re` fallback, on 10 KB, 100 KB and 1 MB of text with 2 and 6 patterns. |
+| `bench_pii.py` | `scan_pii_fast` with the Rust `regex` engine and the Python `re` fallback, on 10,000, 100,000 and 1,000,000 characters of text with 2 and 6 patterns. |
 | `bench_assertions.py` | Per-call time of ten common assertions (schema, nulls, row count, range, drift, correlation stability, accuracy, output drift) on 10,000-row inputs. |
 
 ## Methodology

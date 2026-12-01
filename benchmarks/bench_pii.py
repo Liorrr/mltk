@@ -50,7 +50,7 @@ PARAGRAPH = (
     "Secondary phone: 800.555.0199 (toll-free).\n"
 )
 
-TEXT_SIZES = [("10KB", 70), ("100KB", 700), ("1MB", 7_000)]  # label, paragraph copies
+TEXT_SIZES = [("10k", 10_000), ("100k", 100_000), ("1M", 1_000_000)]  # label, characters
 PATTERN_SETS = [("2 patterns", PATTERNS[:2]), ("6 patterns", PATTERNS)]
 
 
@@ -70,8 +70,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     )
     try:
         for set_label, patterns in PATTERN_SETS:
-            for size_label, copies in sizes:
-                text = PARAGRAPH * copies
+            for size_label, chars in sizes:
+                text = (PARAGRAPH * (chars // len(PARAGRAPH) + 1))[:chars]
                 timings: dict[str, dict[str, Any]] = {}
                 hits: dict[str, list[Any]] = {}
                 order = [("rust", True), ("fallback", False)]
