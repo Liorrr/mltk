@@ -264,10 +264,12 @@ report = scan(model.predict, X, y, config=config)
 `ScanEngine` (and `scan()`, which builds one) checks the config before
 any scanner runs, and raises instead of ignoring a value:
 
-- `ValueError` for a scanner name that is neither built in nor passed in
-  `extra_scanners` or registered with `register_scanner`, in
+- `ValueError` for a scanner name the engine does not know, in
   `enabled_scanners`, `disabled_scanners` or `scanner_config`. The
+  engine knows the built-in scanners and its `extra_scanners`; `scan()`
+  also passes every scanner registered with `register_scanner`. The
   message lists the valid names.
+- `ValueError` for two different scanner classes with the same name.
 - `ValueError` for an override key a scanner does not read, for both
   scanner filters set at once, for an empty `enabled_scanners` list, and
   for a `sample_strategy` other than `"stratified"` or `"random"`.

@@ -453,7 +453,8 @@ class ScanEngine:
             alongside the built-in ones.
 
     Raises:
-        ValueError: If the config names a scanner that is
+        ValueError: If two different scanner classes share a
+            name, or if the config names a scanner that is
             neither built in nor in ``extra_scanners`` (in
             ``enabled_scanners``, ``disabled_scanners`` or
             ``scanner_config``), gives a scanner an override
@@ -481,8 +482,27 @@ class ScanEngine:
             BUILTIN_SCANNERS
         )
         if extra_scanners:
-            self._scanner_classes.extend(extra_scanners)
+            for cls in extra_scanners:
+                if cls not in self._scanner_classes:
+                    self._scanner_classes.append(cls)
+        self._check_unique_names()
         self._validate_config()
+
+    def _check_unique_names(self) -> None:
+        """Refuse two different scanner classes with the same name.
+
+        A name selects a scanner in the filters and in
+        ``scanner_config``; with a clash, one name would select both.
+        """
+        seen: dict[str, type[Scanner]] = {}
+        for cls in self._scanner_classes:
+            other = seen.setdefault(cls.name, cls)
+            if other is not cls:
+                raise ValueError(
+                    f"Two scanners share the name {cls.name!r}: "
+                    f"{other.__qualname__} and {cls.__qualname__}. "
+                    "Scanner names must be unique."
+                )
 
     def _validate_config(self) -> None:
         """Refuse config values that would otherwise be ignored.

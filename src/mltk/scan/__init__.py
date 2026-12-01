@@ -90,8 +90,10 @@ def register_scanner(
     """Register a custom scanner class.
 
     Registered scanners are included alongside built-in
-    scanners whenever :func:`scan` or
-    :class:`ScanEngine` is used.
+    scanners whenever :func:`scan` is used.  A
+    :class:`ScanEngine` built directly runs only the built-in
+    scanners and its ``extra_scanners``; pass registered
+    classes there to include them.
 
     Can be used as a decorator::
 

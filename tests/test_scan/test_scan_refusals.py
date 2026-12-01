@@ -305,3 +305,32 @@ class TestFindingsCarryScannerName:
             extra_scanners=[_Named],
         ).scan(None, _data())
         assert [f.scanner_name for f in report.findings] == ["named_probe.sub"]
+
+
+class TestDuplicateScannerNames:
+    """Scanner names must be unique, so a name selects one scanner."""
+
+    def test_extra_scanner_reusing_builtin_name_refused(self) -> None:
+        class _Clash(_CustomScanner):
+            name = "data"
+
+        with pytest.raises(ValueError, match="'data'"):
+            ScanEngine(extra_scanners=[_Clash])
+
+    def test_two_extra_scanners_with_one_name_refused(self) -> None:
+        class _A(_CustomScanner):
+            name = "dup_probe"
+
+        class _B(_CustomScanner):
+            name = "dup_probe"
+
+        with pytest.raises(ValueError, match="dup_probe"):
+            ScanEngine(extra_scanners=[_A, _B])
+
+    def test_same_class_twice_runs_once(self) -> None:
+        # Mirror: passing one class twice is not a clash.
+        report = ScanEngine(
+            ScanConfig(enabled_scanners=["custom_probe"]),
+            extra_scanners=[_CustomScanner, _CustomScanner],
+        ).scan(None, _data())
+        assert report.scanners_run == ["custom_probe"]
