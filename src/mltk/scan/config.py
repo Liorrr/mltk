@@ -27,8 +27,8 @@ Design notes:
 
       config = ScanConfig(
           scanner_config={
-              "slice": {"metric": "f1"},
-              "bias": {"threshold": 0.05},
+              "drift": {"method": "psi"},
+              "calibration": {"max_ece": 0.05},
           }
       )
 """
@@ -82,7 +82,9 @@ class ScanConfig:
             overall that triggers a WARNING finding.
         scanner_config: Per-scanner overrides as a dict of
             ``{scanner_name: {param: value}}``.  Keys must
-            name a scanner the engine knows.
+            name a scanner the engine knows, and each override
+            must be a key that scanner reads (its
+            ``config_keys``).
         enabled_scanners: If set, ONLY these scanners run.
             Must be a non-empty list of known scanner names.
             Mutually exclusive with ``disabled_scanners``.

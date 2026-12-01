@@ -53,6 +53,7 @@ class LeakageScanner(Scanner):
     """
 
     name = "leakage"
+    config_keys = frozenset({"corr_threshold"})
     category = "data_quality"
     requires: set[str] = {"X", "y"}
 

@@ -45,6 +45,7 @@ class DataScanner(Scanner):
     """
 
     name = "data"
+    config_keys = frozenset()
     category = "data_quality"
     requires: set[str] = {"X"}
 

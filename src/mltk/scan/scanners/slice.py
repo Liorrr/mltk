@@ -50,6 +50,7 @@ class SliceScanner(Scanner):
     """
 
     name = "slice"
+    config_keys = frozenset()
     category = "performance"
     requires: set[str] = {"model_fn", "X", "y"}
 

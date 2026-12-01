@@ -41,6 +41,7 @@ class DriftScanner(Scanner):
     """
 
     name = "drift"
+    config_keys = frozenset({"method"})
     category = "data_quality"
     requires: set[str] = {"X"}
 

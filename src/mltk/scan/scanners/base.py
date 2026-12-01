@@ -71,6 +71,11 @@ class Scanner(ABC):
             Common values: ``"model_fn"``, ``"X"``, ``"y"``,
             ``"predict_proba_fn"``, ``"sensitive_columns"``,
             ``"X_train"``, ``"y_train"``.
+        config_keys: Keys this scanner reads from
+            ``ScanConfig.scanner_config[name]``.  The engine
+            refuses any other key for this scanner.  ``None``
+            (the default) leaves the overrides unchecked, for
+            custom scanners that do not declare their keys.
 
     The engine calls ``scan(ctx)`` only if all requirements
     are satisfied.  If a scanner raises an exception, the
@@ -94,6 +99,7 @@ class Scanner(ABC):
     name: str = ""
     category: str = ""
     requires: set[str] = frozenset({"model_fn", "X", "y"})
+    config_keys: frozenset[str] | None = None
 
     @abstractmethod
     def scan(

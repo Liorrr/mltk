@@ -42,6 +42,7 @@ class CalibrationScanner(Scanner):
     """
 
     name = "calibration"
+    config_keys = frozenset({"max_ece", "n_bins"})
     category = "model_quality"
     requires: set[str] = {
         "predict_proba_fn", "X", "y",

@@ -43,6 +43,7 @@ class RobustnessScanner(Scanner):
     """
 
     name = "robustness"
+    config_keys = frozenset({"epsilon", "stability"})
     category = "model_quality"
     requires: set[str] = {"model_fn", "X", "y"}
 

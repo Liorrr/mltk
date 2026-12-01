@@ -159,3 +159,149 @@ class TestNoScannerRan:
     def test_summary_silent_when_a_scanner_ran(self) -> None:
         summary = ScanReport(scanners_run=["data"]).summary().lower()
         assert "no scanner ran" not in summary
+
+
+def _keys_read_from_scanner_cfg(cls: type[Scanner]) -> set[str]:
+    """Keys a scanner reads with ``scanner_cfg.get("<key>", ...)``.
+
+    Derived from the scanner's source, so ``config_keys`` cannot
+    drift from what the code reads.
+    """
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(inspect.getmodule(cls)))
+    keys: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "scanner_cfg"
+        ):
+            arg = node.args[0] if node.args else None
+            assert isinstance(arg, ast.Constant), (
+                f"{cls.__name__} reads scanner_config with a "
+                "non-constant key; config_keys cannot be checked"
+            )
+            keys.add(arg.value)
+        if (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "scanner_cfg"
+        ):
+            raise AssertionError(
+                f"{cls.__name__} indexes scanner_cfg directly; "
+                "extend this derivation"
+            )
+    return keys
+
+
+class TestScannerConfigOverrideKeys:
+    """Override keys inside scanner_config must be ones the scanner reads."""
+
+    @pytest.mark.parametrize(
+        "cls", BUILTIN_SCANNERS, ids=lambda c: c.name,
+    )
+    def test_config_keys_match_scanner_source(self, cls) -> None:
+        assert cls.config_keys is not None
+        assert set(cls.config_keys) == _keys_read_from_scanner_cfg(cls)
+
+    def test_unknown_override_key_refused(self) -> None:
+        cfg = ScanConfig(scanner_config={"calibration": {"n_binz": 5}})
+        with pytest.raises(ValueError, match="n_binz") as exc:
+            ScanEngine(cfg)
+        assert "max_ece" in str(exc.value)
+        assert "n_bins" in str(exc.value)
+
+    def test_override_for_scanner_without_overrides_refused(self) -> None:
+        # The old docs example: slice and bias read no overrides.
+        cfg = ScanConfig(scanner_config={"slice": {"metric": "f1"}})
+        with pytest.raises(ValueError, match="slice"):
+            ScanEngine(cfg)
+
+    @pytest.mark.parametrize(
+        ("name", "key"),
+        [
+            (cls.name, key)
+            for cls in BUILTIN_SCANNERS
+            for key in sorted(cls.config_keys or ())
+        ],
+    )
+    def test_every_accepted_key_passes(self, name: str, key: str) -> None:
+        # Mirror: each key a scanner reads is accepted.
+        ScanEngine(ScanConfig(scanner_config={name: {key: 1}}))
+
+    def test_non_mapping_override_refused(self) -> None:
+        cfg = ScanConfig(scanner_config={"drift": ["psi"]})  # type: ignore[dict-item]
+        with pytest.raises(TypeError, match="mapping"):
+            ScanEngine(cfg)
+
+    def test_custom_scanner_without_config_keys_unchecked(self) -> None:
+        # Mirror: a custom scanner that does not declare config_keys
+        # keeps receiving whatever overrides it reads itself.
+        cfg = ScanConfig(scanner_config={"custom_probe": {"anything": 1}})
+        ScanEngine(cfg, extra_scanners=[_CustomScanner])
+
+    def test_custom_scanner_with_config_keys_checked(self) -> None:
+        class _Declared(_CustomScanner):
+            name = "declared_probe"
+            config_keys = frozenset({"level"})
+
+        ScanEngine(
+            ScanConfig(scanner_config={"declared_probe": {"level": 2}}),
+            extra_scanners=[_Declared],
+        )
+        with pytest.raises(ValueError, match="levle"):
+            ScanEngine(
+                ScanConfig(scanner_config={"declared_probe": {"levle": 2}}),
+                extra_scanners=[_Declared],
+            )
+
+
+class TestFindingsCarryScannerName:
+    """Each finding names its scanner, so a report can be filtered by it."""
+
+    def test_engine_fills_missing_scanner_name(self) -> None:
+        from mltk.core.result import Severity, TestResult
+        from mltk.scan.finding import ScanFinding
+
+        class _Finder(_CustomScanner):
+            name = "finder_probe"
+
+            def scan(self, ctx):  # noqa: ARG002
+                result = TestResult(
+                    name="probe", passed=False,
+                    severity=Severity.CRITICAL, message="slow",
+                )
+                return [ScanFinding(result=result, assertion_fn=lambda: result)]
+
+        report = ScanEngine(
+            ScanConfig(enabled_scanners=["finder_probe"]),
+            extra_scanners=[_Finder],
+        ).scan(None, _data())
+        assert [f.scanner_name for f in report.findings] == ["finder_probe"]
+
+    def test_engine_keeps_scanner_name_set_by_scanner(self) -> None:
+        # Mirror: a name the scanner chose is not overwritten.
+        from mltk.core.result import Severity, TestResult
+        from mltk.scan.finding import ScanFinding
+
+        class _Named(_CustomScanner):
+            name = "named_probe"
+
+            def scan(self, ctx):  # noqa: ARG002
+                result = TestResult(
+                    name="probe", passed=False,
+                    severity=Severity.WARNING, message="x",
+                )
+                return [ScanFinding(
+                    result=result, assertion_fn=lambda: result,
+                    scanner_name="named_probe.sub",
+                )]
+
+        report = ScanEngine(
+            ScanConfig(enabled_scanners=["named_probe"]),
+            extra_scanners=[_Named],
+        ).scan(None, _data())
+        assert [f.scanner_name for f in report.findings] == ["named_probe.sub"]

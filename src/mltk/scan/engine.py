@@ -456,11 +456,13 @@ class ScanEngine:
         ValueError: If the config names a scanner that is
             neither built in nor in ``extra_scanners`` (in
             ``enabled_scanners``, ``disabled_scanners`` or
-            ``scanner_config``), sets both scanner filters,
+            ``scanner_config``), gives a scanner an override
+            key it does not read, sets both scanner filters,
             passes an empty ``enabled_scanners`` list, or uses
             an unknown ``sample_strategy``.
         TypeError: If a scanner filter is a string rather than
-            a list of names.
+            a list of names, or a ``scanner_config`` entry is not
+            a mapping.
 
     Example::
 
@@ -542,6 +544,30 @@ class ScanEngine:
                 f"{', '.join(unknown_cfg)}. "
                 f"Valid names: {valid_str}"
             )
+        by_name = {cls.name: cls for cls in self._scanner_classes}
+        for name, overrides in cfg.scanner_config.items():
+            if not isinstance(overrides, dict):
+                raise TypeError(
+                    f"ScanConfig.scanner_config[{name!r}] must be "
+                    f"a mapping of override keys to values, got "
+                    f"{type(overrides).__name__}."
+                )
+            accepted = by_name[name].config_keys
+            if accepted is None:
+                continue
+            bad = sorted({str(k) for k in overrides} - accepted)
+            if bad:
+                accepted_str = (
+                    ", ".join(sorted(accepted))
+                    if accepted
+                    else "none (this scanner reads no overrides)"
+                )
+                raise ValueError(
+                    f"Unknown override key(s) for scanner "
+                    f"{name!r} in ScanConfig.scanner_config: "
+                    f"{', '.join(bad)}. Accepted keys: "
+                    f"{accepted_str}"
+                )
 
         if cfg.sample_strategy not in _SAMPLE_STRATEGIES:
             raise ValueError(
@@ -1075,4 +1101,10 @@ class ScanEngine:
             errors[scanner.name] = str(exc)
             return None
 
-        return result_holder[0]
+        findings = result_holder[0]
+        # Name the scanner on each finding it left unnamed, so a saved
+        # report can be filtered by scanner.
+        for finding in findings or []:
+            if not finding.scanner_name:
+                finding.scanner_name = scanner.name
+        return findings

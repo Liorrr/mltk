@@ -43,6 +43,7 @@ class OverfitScanner(Scanner):
     """
 
     name = "overfit"
+    config_keys = frozenset({"max_gap"})
     category = "model_quality"
     requires: set[str] = {
         "model_fn", "X", "y", "X_train", "y_train",

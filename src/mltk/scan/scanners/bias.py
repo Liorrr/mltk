@@ -72,6 +72,7 @@ class BiasScanner(Scanner):
     """
 
     name = "bias"
+    config_keys = frozenset()
     category = "fairness"
     requires: set[str] = {"model_fn", "X", "y"}
 
