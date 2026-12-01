@@ -163,7 +163,10 @@ def ci_context() -> dict[str, Any] | None:
         "run_id": run_id,
         "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
         "run_url": f"{server}/{repo}/actions/runs/{run_id}" if repo and run_id else None,
-        "head_sha": os.environ.get("GITHUB_SHA"),
+        # On pull_request events GITHUB_SHA is the test merge commit, so the
+        # workflow passes the commit whose benchmark scripts ran.
+        "workflow_sha": os.environ.get("GITHUB_SHA"),
+        "harness_sha": os.environ.get("MLTK_BENCH_HARNESS_SHA"),
         "runner_os": os.environ.get("RUNNER_OS"),
         "runner_arch": os.environ.get("RUNNER_ARCH"),
     }

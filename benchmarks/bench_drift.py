@@ -109,6 +109,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             a, b = make_inputs(n, kind)
             for name, (call, primary) in FUNCTIONS.items():
                 engines = ["rust", "fallback"] + (["reference"] if kind == "numpy" else [])
+                if len(comparisons) % 2:  # alternate the order, so neither engine always goes first
+                    engines.reverse()
                 timings: dict[str, dict[str, Any]] = {}
                 values: dict[str, float] = {}
                 for eng in engines:
@@ -122,7 +124,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     })
                 rust_med = timings["rust"]["median_s"]
                 comparison = {
-                    "function": name, "n": n, "input": kind,
+                    "function": name, "n": n, "input": kind, "order": engines,
                     "fallback_over_rust_median": ratio(timings["fallback"]["median_s"], rust_med),
                     "fallback_over_rust_min": ratio(
                         timings["fallback"]["min_s"], timings["rust"]["min_s"]),

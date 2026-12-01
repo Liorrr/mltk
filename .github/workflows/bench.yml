@@ -86,6 +86,7 @@ jobs:
         env:
           VERSION: ${{ steps.release.outputs.version }}
           RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          MLTK_BENCH_HARNESS_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           py="$RUNNER_TEMP/bench-venv/bin/python"
           # Run outside the checkout, isolated, so only the installed wheel is importable.

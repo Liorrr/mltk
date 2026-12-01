@@ -74,7 +74,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 text = PARAGRAPH * copies
                 timings: dict[str, dict[str, Any]] = {}
                 hits: dict[str, list[Any]] = {}
-                for eng, flag in (("rust", True), ("fallback", False)):
+                order = [("rust", True), ("fallback", False)]
+                if len(comparisons) % 2:  # alternate the order, so neither engine always goes first
+                    order.reverse()
+                for eng, flag in order:
                     _rust.RUST_AVAILABLE = flag
                     hits[eng] = [tuple(h) for h in _rust.scan_pii_fast(text, patterns)]
                     timings[eng] = common.time_call(
@@ -85,6 +88,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     })
                 comparison = {
                     "patterns": len(patterns), "text": size_label, "chars": len(text),
+                    "order": [eng for eng, _ in order],
                     "fallback_over_rust_median": (
                         timings["fallback"]["median_s"] / timings["rust"]["median_s"]),
                     "fallback_over_rust_min": (

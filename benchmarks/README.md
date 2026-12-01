@@ -29,7 +29,8 @@ JSON file per run, named `<date>-<version>-<platform>.json`.
 - **Timing.** `timeit` picks a loop count that runs for at least 0.2 s, then
   repeats it 7 times (`--repeat`). Results record every per-call time plus the
   median and the minimum. Each engine gets one untimed warm-up call first, so
-  lazy imports are not timed. Garbage collection is off during timing (the
+  lazy imports are not timed. The engine order alternates from one row to the
+  next, so no engine always runs first; each comparison records its `order`. Garbage collection is off during timing (the
   `timeit` default).
 - **Ratios.** `fallback_over_rust_median` is the fallback's median time divided
   by Rust's: above 1 means the Rust path was faster. `reference_over_rust_median`
@@ -50,7 +51,8 @@ JSON file per run, named `<date>-<version>-<platform>.json`.
 - `environment`: Python version and implementation; numpy, scipy and pandas
   versions; OS, OS release, machine, CPU model and CPU count. It records no
   host name, user name or file path.
-- `ci`: for runs in GitHub Actions, the workflow run id and URL.
+- `ci`: for runs in GitHub Actions, the workflow run id and URL, and
+  `harness_sha`, the commit whose benchmark scripts ran.
 - `sections`: one per script, with the raw per-call times, the comparisons and
   a summary.
 
@@ -61,8 +63,9 @@ requests that change `benchmarks/`, on `v*` release tags and on demand. It
 installs `mlspec==<version>` from PyPI into a clean virtual environment, runs
 all three scripts with `python -I` from outside the checkout, and uploads the
 JSON as a workflow artifact. It is informational and never a required check.
-A results file is committed only from such a workflow run, never from a local
-machine.
+The workflow does not commit anything: a maintainer downloads the artifact of a
+workflow run and commits that JSON under `results/`. Results from a local
+machine are never committed.
 
 ## Running locally
 

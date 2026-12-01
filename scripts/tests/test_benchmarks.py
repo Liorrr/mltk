@@ -50,6 +50,8 @@ def test_quick_run_writes_all_sections(tmp_path):
     for comparison in drift["comparisons"]:
         assert comparison["fallback_over_rust_median"] > 0
         assert comparison["max_abs_statistic_diff"] < 1e-6
+    # The engine order alternates, so neither engine always runs first.
+    assert {c["order"][0] for c in drift["comparisons"]} == {"rust", "fallback", "reference"}
 
     assert data["sections"]["pii"]["summary"]["all_matches_identical"] is True
     assert data["sections"]["assertions"]["all_passed"] is True
