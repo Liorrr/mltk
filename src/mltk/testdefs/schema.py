@@ -642,6 +642,8 @@ def load_test_suite(
             unknown suite type or an unknown key at any level, or has
             invalid field values.
         KeyError: If an ``env:VAR`` reference is unset.
+        ImportError: If the file is ``.yaml`` or ``.yml`` and PyYAML is
+            not installed (``pip install "mlspec[contracts]"``).
 
     Example:
         >>> suite = load_test_suite("tests/suite.yaml")
@@ -656,10 +658,19 @@ def load_test_suite(
 
     try:
         import yaml
-
-        raw = yaml.safe_load(text)
     except ImportError:
+        # PyYAML is optional: without it only JSON suites can be read.
+        # Parsing a YAML file as JSON would fail with a misleading error.
+        if p.suffix.lower() in (".yaml", ".yml"):
+            raise ImportError(
+                f"Reading a YAML test suite needs PyYAML, which is not "
+                f"installed: {p}. Install it with: "
+                f'pip install "mlspec[contracts]" (or write the suite '
+                f"as JSON)."
+            ) from None
         raw = json.loads(text)
+    else:
+        raw = yaml.safe_load(text)
 
     if not isinstance(raw, dict):
         raise ValueError(

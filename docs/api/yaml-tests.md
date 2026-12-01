@@ -4,6 +4,8 @@ Define ML tests in YAML without writing Python. Ideal for QA teams that want to 
 
 **Module:** `mltk.testdefs`
 
+**Install:** `pip install "mlspec[cli,contracts]"`. The `contracts` extra installs PyYAML; without it only JSON suites load, and a `.yaml` file is refused with that hint.
+
 **Run:** `mltk test tests.yaml`
 
 ---

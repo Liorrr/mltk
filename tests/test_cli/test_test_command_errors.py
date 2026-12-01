@@ -108,3 +108,21 @@ def test_json_suite_runs_without_pyyaml(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1/1 passed" in result.stdout
+
+
+def test_yaml_suite_without_pyyaml_is_one_line_error(tmp_path: Path) -> None:
+    suite = tmp_path / "suite.yaml"
+    suite.write_text("data_source: d.csv\ntests: []\n", encoding="utf-8")
+    code = (
+        "import sys; sys.modules['yaml'] = None; "
+        f"sys.argv = ['mltk', 'test', {str(suite)!r}]; "
+        "from mltk.cli.app import main; main()"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True, text=True, timeout=120,
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode == 1
+    assert "Traceback" not in output
+    assert "mlspec[contracts]" in output

@@ -276,10 +276,11 @@ def test_data_quality():
 
         try:
             suite = load_test_suite(str(p))
-        except (ValueError, KeyError, *yaml_errors) as exc:
+        except (ValueError, KeyError, ImportError, *yaml_errors) as exc:
             # The loader refuses unknown keys and invalid values; an
-            # unset env:VAR reference raises KeyError, and a file that is
-            # not valid YAML raises YAMLError.
+            # unset env:VAR reference raises KeyError, a file that is not
+            # valid YAML raises YAMLError, and a YAML file without PyYAML
+            # installed raises ImportError.
             message = (
                 exc.args[0]
                 if isinstance(exc, KeyError) and exc.args

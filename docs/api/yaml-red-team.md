@@ -826,7 +826,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install mltk
-        run: pip install "mlspec[cli]"
+        run: pip install "mlspec[cli,contracts]"
       - name: Run PR security gate
         run: mltk test tests/security/pr-gate.yaml
       - name: Upload results
@@ -843,7 +843,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install mltk
-        run: pip install "mlspec[cli]"
+        run: pip install "mlspec[cli,contracts]"
       - name: Run nightly full scan
         run: mltk test tests/security/nightly.yaml
 ```
@@ -1076,7 +1076,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install mltk
-        run: pip install "mlspec[cli]"
+        run: pip install "mlspec[cli,contracts]"
 
       - name: Run security gate
         env:

@@ -426,3 +426,40 @@ defaults:
         ).defaults.on_error == "only_this"
         with pytest.raises(ValueError, match="Valid values: only_this"):
             load_test_suite(self._suite(tmp_path, "strict"))
+
+
+class TestYamlSuiteNeedsPyYaml:
+    """Without PyYAML a .yaml suite is refused with the install hint."""
+
+    def test_yaml_suite_without_pyyaml_names_the_extra(
+        self, tmp_path, monkeypatch,
+    ) -> None:
+        import sys
+
+        from mltk.testdefs.schema import load_test_suite
+
+        monkeypatch.setitem(sys.modules, "yaml", None)
+        suite = tmp_path / "suite.yaml"
+        suite.write_text(
+            "data_source: d.csv\ntests:\n  - assertion: no_nulls\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ImportError, match=r"mlspec\[contracts\]"):
+            load_test_suite(suite)
+
+    def test_json_suite_without_pyyaml_still_loads(
+        self, tmp_path, monkeypatch,
+    ) -> None:
+        # Mirror: a JSON suite needs no PyYAML.
+        import json
+        import sys
+
+        from mltk.testdefs.schema import load_test_suite
+
+        monkeypatch.setitem(sys.modules, "yaml", None)
+        suite = tmp_path / "suite.json"
+        suite.write_text(json.dumps({
+            "data_source": "d.csv",
+            "tests": [{"assertion": "no_nulls"}],
+        }), encoding="utf-8")
+        assert load_test_suite(suite).tests[0].assertion == "no_nulls"
