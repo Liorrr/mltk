@@ -53,7 +53,10 @@ def ledger_dir(environ: dict[str, str] | None = None) -> Path | None:
     value = (os.environ if environ is None else environ).get(ENV, "").strip()
     if not value:
         return None
-    path = Path(value).expanduser()
+    try:
+        path = Path(value).expanduser()
+    except RuntimeError:  # "~user" for an unknown user: no such directory
+        return None
     return path if path.is_dir() else None
 
 
@@ -101,7 +104,7 @@ def validate(row: dict[str, Any]) -> dict[str, Any]:
         value = row.get(name)
         if value is not None and (not isinstance(value, str) or not SLUG.match(value)):
             raise LedgerError(f"{name!r} must be a lowercase slug or null")
-    for name in ("model", "usage", "source", "note", "url"):
+    for name in ("model", "usage", "source", "note", "url", "change", "reason"):
         if row.get(name) is not None and not isinstance(row[name], str):
             raise LedgerError(f"{name!r} must be text or null")
     for name in ("tests_ran", "backfilled"):
@@ -122,10 +125,11 @@ def validate(row: dict[str, Any]) -> dict[str, Any]:
         known = [findings[name] for name in ("raised", "confirmed", "rejected")]
         if None not in known and known[1] + known[2] > known[0]:
             raise LedgerError("confirmed + rejected cannot exceed raised")
+    role = row.get("role")
+    if role is not None and (not isinstance(role, str) or role not in ROLES):
+        raise LedgerError(f"role must be one of {sorted(ROLES)}")
     if kind == "run":
-        role = _require(row, "role")
-        if not isinstance(role, str) or role not in ROLES:
-            raise LedgerError(f"role must be one of {sorted(ROLES)}")
+        _require(row, "role")
         _require(row, "tool")
         _require(row, "pr")
     elif kind == "pr_open":
@@ -164,7 +168,11 @@ def read_rows(directory: Path) -> list[dict[str, Any]]:
     """Read and validate every row; raise LedgerError naming the bad line."""
     rows = []
     for path in sorted(directory.glob("ledger-*.jsonl")):
-        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError as exc:
+            raise LedgerError(f"{path.name}: not UTF-8 ({exc.reason} at byte {exc.start})") from exc
+        for number, line in enumerate(text.splitlines(), 1):
             if not line.strip():
                 continue
             try:

@@ -80,7 +80,7 @@ def test_routing_change_needs_a_reason_but_not_a_role():
 
 @pytest.mark.parametrize(("changes", "message"), [
     ({"reason": " "}, "'reason' must be a non-blank string"),
-    ({"reason": 0}, "'reason' must be a non-blank string"),
+    ({"reason": 0}, "'reason' must be"),
     ({"change": "\t"},"'change' must be a non-blank string"),
 ])
 def test_routing_change_rejects_blank_or_non_text_reason(changes, message):
@@ -216,6 +216,15 @@ def test_any_field_type_is_a_ledger_error_or_valid(field, value):
             pass
 
 
+@pytest.mark.parametrize("field", sorted(ledger.FIELDS))
+@pytest.mark.parametrize("value", [[], {}])
+def test_no_field_accepts_a_list_or_object_of_the_wrong_shape(field, value):
+    """Every field is type-checked on every row kind, not only where it is required."""
+    for base in (row(), WRITER_ROWS[1], WRITER_ROWS[4]):
+        with pytest.raises(ledger.LedgerError):
+            ledger.validate({**base, field: value})
+
+
 @pytest.mark.parametrize("value", [[], {}, 1.5, True])
 def test_text_fields_must_be_text(value):
     with pytest.raises(ledger.LedgerError, match="text or null"):
@@ -264,3 +273,18 @@ def test_catch_rate_skips_rows_with_unknown_confirmed_count():
             row(findings={"raised": 2, "confirmed": 1, "rejected": None})]
     assert ledger.summarize(rows)["review_catch"]["codex"] == {
         "raised": 4, "confirmed": 3, "rate": 0.75}
+
+
+def test_unknown_home_in_the_ledger_path_disables_the_ledger(monkeypatch):
+    """On POSIX, "~user" for an unknown user makes expanduser raise RuntimeError."""
+    def no_such_user(self):
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(ledger.Path, "expanduser", no_such_user)
+    assert ledger.ledger_dir({ledger.ENV: "~no-such-user/ledger"}) is None
+
+
+def test_read_rows_reports_undecodable_file_as_ledger_error(tmp_path):
+    (tmp_path / "ledger-2026-12.jsonl").write_bytes(b"\xff\xfe{}\n")
+    with pytest.raises(ledger.LedgerError, match=r"ledger-2026-12.jsonl: not UTF-8"):
+        ledger.read_rows(tmp_path)
