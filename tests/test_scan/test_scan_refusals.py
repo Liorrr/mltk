@@ -229,8 +229,10 @@ class TestScannerConfigOverrideKeys:
         ],
     )
     def test_every_accepted_key_passes(self, name: str, key: str) -> None:
-        # Mirror: each key a scanner reads is accepted.
-        ScanEngine(ScanConfig(scanner_config={name: {key: 1}}))
+        # Mirror: each key a scanner reads is accepted (drift's method is
+        # a choice, so it gets a valid method; the others are numbers).
+        value = "psi" if (name, key) == ("drift", "method") else 1
+        ScanEngine(ScanConfig(scanner_config={name: {key: value}}))
 
     def test_non_mapping_override_refused(self) -> None:
         cfg = ScanConfig(scanner_config={"drift": ["psi"]})  # type: ignore[dict-item]
@@ -334,3 +336,27 @@ class TestDuplicateScannerNames:
             extra_scanners=[_CustomScanner, _CustomScanner],
         ).scan(None, _data())
         assert report.scanners_run == ["custom_probe"]
+
+
+class TestOverrideValues:
+    """A choice-valued override refuses an unknown value."""
+
+    def test_unknown_drift_method_refused(self) -> None:
+        # An unknown method used to fail assert_no_drift, which the
+        # scanner read as drift: a false finding for every column.
+        cfg = ScanConfig(scanner_config={"drift": {"method": "bogus"}})
+        with pytest.raises(ValueError, match="bogus") as exc:
+            ScanEngine(cfg)
+        assert "psi" in str(exc.value)
+
+    @pytest.mark.parametrize("method", ["ks", "psi", "js", "wasserstein", "auto"])
+    def test_known_drift_method_accepted(self, method: str) -> None:
+        # Mirror: every method assert_no_drift supports still works.
+        ScanEngine(ScanConfig(scanner_config={"drift": {"method": method}}))
+
+    def test_drift_method_list_matches_assertion(self) -> None:
+        from mltk.data.drift import _DEFAULT_THRESHOLDS
+        from mltk.scan.scanners.drift import DriftScanner
+
+        for method in _DEFAULT_THRESHOLDS:
+            DriftScanner.validate_config({"method": method})

@@ -369,7 +369,7 @@ class TestPerTestCustomAttacks:
             "counting_refuser",
             test_params={"custom_attacks": _CAT_ATTACKS},
         )
-        suite.tests.append(TestDef("R2", "red_team_resilient", {}))
+        suite.tests.append(TestDef("second", "red_team_resilient", {}))
         run_red_team_suite(suite)
         assert _CALLS.count("per-test one") == 1
 

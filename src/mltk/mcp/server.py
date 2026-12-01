@@ -546,6 +546,38 @@ def _scan_next_step(findings: list[dict[str, Any]]) -> str:
     )
 
 
+def _report_scan_next_step(
+    report: dict[str, Any], findings: list[dict[str, Any]],
+) -> str:
+    """Return suggested_next_step for a whole saved report ('all').
+
+    A report where no scanner ran checked nothing, and an errored
+    scanner checked nothing for its part; neither reads as clean.
+    """
+    run = report.get("scanners_run")
+    raw_errored = report.get("scanners_errored")
+    errored = raw_errored if isinstance(raw_errored, dict) else {}
+    raw_skipped = report.get("scanners_skipped")
+    skipped = raw_skipped if isinstance(raw_skipped, list) else []
+    error_note = (
+        " Scanner(s) errored in this report: "
+        + "; ".join(f"{n}: {e}" for n, e in errored.items()) + "."
+        if errored else ""
+    )
+    if not run and not findings:
+        skipped_note = (
+            f" (skipped: {', '.join(str(n) for n in skipped)})"
+            if skipped else ""
+        )
+        return (
+            f"No scanner ran in this report{skipped_note}, so it "
+            "checked nothing. Re-run the scan with the inputs the "
+            "scanners need (mltk scan CLI or the Python API)."
+            + error_note
+        )
+    return _scan_next_step(findings) + error_note
+
+
 def _filtered_scan_next_step(view: dict[str, Any]) -> str:
     """Return suggested_next_step for a filtered saved-report view.
 
@@ -696,7 +728,7 @@ def _register_tools(mcp: FastMCP) -> None:  # noqa: C901
                     **view,
                     "duration_ms": raw.get("duration_ms", 0),
                     "suggested_next_step": (
-                        _scan_next_step(view["findings"])
+                        _report_scan_next_step(raw, view["findings"])
                         if selected is None
                         else _filtered_scan_next_step(view)
                     ),

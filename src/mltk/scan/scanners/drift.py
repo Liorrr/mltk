@@ -18,6 +18,8 @@ No model is needed -- this is a data-only scanner.
 
 from __future__ import annotations
 
+from typing import Any
+
 from mltk.core.assertion import MltkAssertionError
 from mltk.core.result import Severity, TestResult
 from mltk.data.drift import assert_no_drift
@@ -46,6 +48,24 @@ class DriftScanner(Scanner):
     requires: set[str] = {"X"}
 
     _DEFAULT_METHOD: str = "ks"
+
+    @classmethod
+    def validate_config(cls, overrides: dict[str, Any]) -> None:
+        """Refuse a ``method`` override ``assert_no_drift`` does not support.
+
+        An unknown method makes the assertion fail, which this scanner
+        would report as drift in every column.
+        """
+        from mltk.data.drift import _DEFAULT_THRESHOLDS
+
+        if "method" in overrides:
+            method = overrides["method"]
+            if method not in _DEFAULT_THRESHOLDS:
+                raise ValueError(
+                    f"Unknown drift method {method!r} in "
+                    f"ScanConfig.scanner_config['drift']. Valid "
+                    f"methods: {', '.join(_DEFAULT_THRESHOLDS)}"
+                )
 
     # ----------------------------------------------------------
     # public API

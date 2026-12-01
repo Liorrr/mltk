@@ -46,6 +46,7 @@ Example custom scanner::
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any
 
 from mltk.scan.config import ScanContext
 from mltk.scan.finding import ScanFinding
@@ -100,6 +101,18 @@ class Scanner(ABC):
     category: str = ""
     requires: set[str] = frozenset({"model_fn", "X", "y"})
     config_keys: frozenset[str] | None = None
+
+    @classmethod
+    def validate_config(cls, overrides: dict[str, Any]) -> None:
+        """Check override values from ``ScanConfig.scanner_config``.
+
+        The engine calls this once per scanner that has overrides,
+        after checking the keys against ``config_keys``.  Override it
+        to refuse a value the scanner would otherwise misread; raise
+        ``ValueError`` naming the value and the valid ones.  The
+        default accepts every value.
+        """
+        return
 
     @abstractmethod
     def scan(

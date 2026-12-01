@@ -641,3 +641,43 @@ class TestMltkScanReportFilter:
 
         assert_error(result)
         assert "all" in result["error"]
+
+
+class TestMltkScanAllOnEmptyReport:
+    """scanners='all' on a report where nothing ran is not a clean result."""
+
+    def test_nothing_ran_next_step_says_so(self, tmp_path):
+        report = _write_report(tmp_path, {
+            "findings": [], "scanners_run": [],
+            "scanners_skipped": ["calibration"],
+        })
+
+        result = call_tool("mltk_scan", path=str(report), scanners="all")
+
+        assert_ok(result)
+        step = result["suggested_next_step"]
+        assert "No scanner ran" in step
+        assert "calibration" in step
+        assert "Only informational" not in step
+
+    def test_errored_scanner_named_with_error(self, tmp_path):
+        report = _write_report(tmp_path, {
+            "findings": [], "scanners_run": ["data"],
+            "scanners_errored": {"drift": "boom"},
+        })
+
+        result = call_tool("mltk_scan", path=str(report), scanners="all")
+
+        assert_ok(result)
+        assert "drift: boom" in result["suggested_next_step"]
+
+    def test_clean_report_keeps_informational_step(self, tmp_path):
+        # Mirror: a scanner ran, nothing errored, no findings -> clean.
+        report = _write_report(tmp_path, {
+            "findings": [], "scanners_run": ["data"],
+        })
+
+        result = call_tool("mltk_scan", path=str(report), scanners="all")
+
+        assert_ok(result)
+        assert result["suggested_next_step"].startswith("Only informational")

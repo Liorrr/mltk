@@ -246,7 +246,9 @@ Return findings from a scan report, or list Python files.
   `duration_ms`. `suggested_next_step` depends on the worst severity:
   critical findings point to `mltk_suggest` → `mltk_experiment` →
   `mltk_create_pr`, warnings to `mltk_suggest` → `mltk_create_issue`, and
-  anything else to `mltk_report`.
+  anything else to `mltk_report`. When no scanner ran in the report, the
+  next step says so instead, and a scanner that errored is named with its
+  error.
 - **With a scanner filter on a report**, `findings` keeps only the
   findings whose `scanner_name` is selected, and `scanners_run`,
   `scanners_errored` and `scanners_skipped` are filtered the same way.

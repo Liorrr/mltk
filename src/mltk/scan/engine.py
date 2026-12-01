@@ -574,6 +574,7 @@ class ScanEngine:
                 )
             accepted = by_name[name].config_keys
             if accepted is None:
+                by_name[name].validate_config(overrides)
                 continue
             bad = sorted({str(k) for k in overrides} - accepted)
             if bad:
@@ -588,6 +589,7 @@ class ScanEngine:
                     f"{', '.join(bad)}. Accepted keys: "
                     f"{accepted_str}"
                 )
+            by_name[name].validate_config(overrides)
 
         if cfg.sample_strategy not in _SAMPLE_STRATEGIES:
             raise ValueError(

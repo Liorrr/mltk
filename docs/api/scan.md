@@ -270,6 +270,9 @@ any scanner runs, and raises instead of ignoring a value:
   also passes every scanner registered with `register_scanner`. The
   message lists the valid names.
 - `ValueError` for two different scanner classes with the same name.
+- `ValueError` for a `drift` `method` override that `assert_no_drift` does
+  not support; an unknown method used to be reported as drift in every
+  column.
 - `ValueError` for an override key a scanner does not read, for both
   scanner filters set at once, for an empty `enabled_scanners` list, and
   for a `sample_strategy` other than `"stratified"` or `"random"`.
@@ -294,7 +297,8 @@ Each built-in scanner accepts only the override keys it reads:
 
 A custom scanner can declare `config_keys` (a `frozenset` of key names)
 to get the same check; without it, its overrides are passed through
-unchecked.
+unchecked. To check override values too, override the `validate_config`
+classmethod and raise `ValueError` for a value the scanner cannot use.
 
 ---
 
