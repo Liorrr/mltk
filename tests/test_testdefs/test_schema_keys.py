@@ -444,7 +444,7 @@ class TestYamlSuiteNeedsPyYaml:
             "data_source: d.csv\ntests:\n  - assertion: no_nulls\n",
             encoding="utf-8",
         )
-        with pytest.raises(ImportError, match=r"mlspec\[contracts\]"):
+        with pytest.raises(ImportError, match=r"mlspec\[cli\]"):
             load_test_suite(suite)
 
     def test_json_suite_without_pyyaml_still_loads(

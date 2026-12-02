@@ -125,4 +125,4 @@ def test_yaml_suite_without_pyyaml_is_one_line_error(tmp_path: Path) -> None:
     output = result.stdout + result.stderr
     assert result.returncode == 1
     assert "Traceback" not in output
-    assert "mlspec[contracts]" in output
+    assert "mlspec[cli]" in output
