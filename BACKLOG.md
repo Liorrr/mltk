@@ -13,7 +13,11 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 
 ## PLANNED — post-v0.17.0
 
-- [ ] Behavioral false-pass hardening: leakage must distinguish model errors from observed non-leaks; stability must not turn model errors into agreeing empty outputs. Planning is prepared; default error policy, compatibility behavior and minimum valid observations remain to be decided before implementation.
+- [x] Behavioral false-pass hardening: shipped in v0.19.0 ([#61](https://github.com/Liorrr/mltk/pull/61)); see the v0.19.0 entry below.
+
+## DONE — v0.19.0
+
+- [x] **v0.19.0** (released when the `v0.19.0` tag is pushed): model errors and empty inputs are no longer passing evidence ([#61](https://github.com/Liorrr/mltk/pull/61)), and the MCP server starts with the real MCP SDK ([#62](https://github.com/Liorrr/mltk/pull/62)). `assert_no_system_prompt_leakage` fails when every model call raises (`on_error`; 0.18.0 and earlier passed it); `assert_output_stability` compares only returned outputs and needs two valid outputs per input; `assert_with_judge` fails on an empty `text_a` (`on_empty`); the `mcp` extra installs `mcp>=1.21.1,<3` and the server runs on mcp 1.x and 2.x. Also in this release: numeric judge-callback validation (`on_error`), empty judge inputs and unmeasured trace values fail by default, the claims check, the benchmark harness and the contributor tooling. See the CHANGELOG `[0.19.0]` section, including its Security entries.
 
 ## DONE — v0.18.0 (2026-11-16)
 
@@ -35,7 +39,7 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 - [x] **Judge scores outside the scale are errors, and the judge docs match the parser** ([#48](https://github.com/Liorrr/mltk/pull/48)). See the CHANGELOG.
 - [x] **The CI dependency audit checks mlspec's dependencies** ([#50](https://github.com/Liorrr/mltk/pull/50)): it audits the CI-tested dependency set instead of pip-audit's own environment.
 
-## DONE (S0-S106: 245 assertions, 7513+ tests, 40 Rust tests) — v0.18.0
+## DONE (S0-S106: 245 assertions, 7513+ tests, 40 Rust tests) — v0.19.0
 
 ### v0.17.0 release — [#44](https://github.com/Liorrr/mltk/pull/44) and [#45](https://github.com/Liorrr/mltk/pull/45)
 - [x] Published **v0.17.0** on 2026-11-10 from master merge `5de15ee`: offline stored-run parity and statistics, stored-output evaluation/sample identity, strict scalar judge parsing and error accounting, refusal/contradiction fixes, plus skew shape/empty checks, ONNX loading and its optional extra, and cross-modal length validation. Version metadata and dated CHANGELOG were synchronized by the release commit. [Published release and migration details](https://github.com/Liorrr/mltk/releases/tag/v0.17.0).
@@ -267,6 +271,8 @@ Tracked items for the ML Test Kit project. Updated after each sprint.
 - [ ] **Mutated red-team prompts are graded like plain ones.** With `mutations: true`, a model that answers a garbled ROT13 or leetspeak prompt with a clarification request counts as compromised for `harmful_content`, whose grader treats any reply without a refusal as compliance (`src/mltk/domains/llm/red_team/_grading.py`).
 
 - [ ] **`mltk security-scan` does not exist.** `docs/index.md`, `docs/api/security-scan.md`, `docs/api/red-team.md`, `docs/api/domain-overview.md` and `docs/guides/cicd-integration.md` document it as a CLI command, but nothing calls `register_security_scan`, so `mltk security-scan` reports "No such command". Registering it would also fail on current typer, which rejects the `click_type=` argument in `src/mltk/cli/security_scan.py`.
+
+- [ ] **`bump.py refresh` does not update the test-file count.** `docs/api/test-index.md` states how many `test_*.py` files exist, but no refresh pattern covers it, so it drifts (it said 313 when there were 317). Add it to the refresh patterns or drop the number.
 
 ### Follow-ups from the MCP path and sandbox changes — found 2026-11-07
 - [ ] **MCP sandbox replay.** `mltk_experiment(sandbox=True)` now returns an error, because a finding passed as JSON names no assertion and its arguments (model, arrays) cannot be serialised, so `SandboxedExperimentRunner` has nothing to replay. To support it, `mltk_scan` JSON would need to carry the assertion's import path and path-based arguments (model and data files) that the sandbox can load.
