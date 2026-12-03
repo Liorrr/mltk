@@ -386,7 +386,8 @@ def test_docs_freshness_runs_count_and_claims_gates():
         ["python", "scripts/check_claims.py"],
     ]
     linted = {path for command in preflight.COMMANDS["lint"] for path in command}
-    assert {"scripts/check_claims.py", "scripts/tests/test_check_claims.py"} <= linted
+    assert {"scripts/check_claims.py", "scripts/tests/test_check_claims.py",
+            "scripts/claims.py", "scripts/tests/test_claims.py"} <= linted
 
 
 def test_ci_uses_shared_jobs_and_keeps_matrix():

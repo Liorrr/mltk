@@ -183,12 +183,47 @@ tests/        pytest test suite (204 tests)
 docs/         MkDocs documentation
 ```
 
+## Claims and Sources
+
+A speed or comparison claim in `README.md` or `docs/` ("took 2.9 to 8.1 times
+as long", "no other tool ...", a table that sets another tool beside mltk) must
+come from a source. `python scripts/check_claims.py` (a required CI check)
+fails on one that does not. A claim passes only when its number, or the whole
+phrase, sits inside a claim marker bound to an entry in `claims.toml`:
+
+```markdown
+the fallback took <!-- claim:drift-fallback-list -->2.9 to 8.1<!-- /claim --> times as long
+```
+
+The comments do not show on GitHub, PyPI or the docs site. To add a claim:
+
+1. Add an entry to `claims.toml`. Use `kind = "results"` for a number from a
+   recorded run in `benchmarks/results/` (a dotted `path` to one value, or
+   `rows` + `where` + `field` + `agg` for a minimum, maximum or range across
+   rows). Use `kind = "dated_source"` for someone else's documentation, with
+   its `url`, the date you `checked` it and the `value` to print. The full
+   format is in the docstring of `scripts/claims.py`.
+2. Write the marker with any body and run `python scripts/bump.py refresh`;
+   it fills in the body. The pre-commit hook does the same on every commit.
+3. `python scripts/bump.py verify` (CI) fails when a body has drifted from its
+   source, an id is unknown or unused, a marker is unclosed or nested, a
+   results file or key is missing, or a dated source is older than 180 days
+   (it warns from day 150).
+
+Ranges round outward (the minimum down, the maximum up), so the printed range
+contains every measured value. To quote a newer run, point `[results]` in
+`claims.toml` at its file and run `refresh`. Markers do not work in
+`CHANGELOG.md` or in Python files; state the mechanism there without the
+number, or point to the docs page. To show the syntax in the docs, put it in a
+fenced code block or inline code, where it is plain text (an indented code
+block is not recognised as code).
+
 ## Release Process
 
 | Command | Purpose |
 |---|---|
-| `python scripts/bump.py refresh` | Update all count references from source (auto-run by pre-commit) |
-| `python scripts/bump.py verify` | Check for drift, exit non-zero if found (CI gate) |
+| `python scripts/bump.py refresh` | Update all count references and claim markers from source (auto-run by pre-commit) |
+| `python scripts/bump.py verify` | Check counts and claim markers for drift, exit non-zero if found (CI gate) |
 | `python scripts/bump.py release --dry-run X.Y.Z` | Preview all changes a release would make |
 | `python scripts/bump.py release X.Y.Z` | Bump version, roll CHANGELOG, refresh counts |
 
@@ -200,7 +235,7 @@ pip install pre-commit
 pre-commit install
 ```
 
-On every commit, the hook runs `bump.py refresh` and auto-stages any count corrections so they land in your commit.
+On every commit, the hook runs `bump.py refresh` and auto-stages any count and claim-marker corrections so they land in your commit.
 
 ### Shipping a release
 

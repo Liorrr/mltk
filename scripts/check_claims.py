@@ -20,13 +20,18 @@ Rules:
                     metrics").
 
 How a claim passes:
-  speed: the same paragraph, table row or table caption links a recorded run
-      that exists in the repository, either as
-      https://github.com/Liorrr/mltk/blob/<ref>/benchmarks/results/<file>.json
-      or as a relative .../benchmarks/results/<file>.json.
-  everything else: the same paragraph, row or caption carries a source link
-      plus "(checked YYYY-MM-DD)" for a date that is not in the future.
-  A table caption is the paragraph directly after the table.
+  Only inside a claim marker bound to claims.toml (see scripts/claims.py):
+      ... took <!-- claim:<id> -->2.9 to 8.1<!-- /claim --> times as long ...
+  The marker's entry must render, its body must match the rendered text, and
+  a dated source must not have expired. A flagged phrase passes when every
+  number in it lies inside such a body, or when the whole phrase does.
+  Speed claims accept a results or a dated_source entry; competitive claims,
+  comparison tables and competitor counts accept only a dated_source entry.
+  A comparison table passes when its caption (the paragraph directly after
+  it) or every body row carries a bound dated_source marker.
+  Markers count only in README.md, charts/mltk/README.md and docs/. In
+  CHANGELOG.md and in Python files a flagged claim always fails: state the
+  mechanism without the number, or point to the docs.
 
 There is no exemption list and no inline opt-out. A false positive is fixed by
 narrowing a rule, together with a test that the real claim of the same shape
@@ -36,15 +41,20 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import html
 import re
 import subprocess
 import sys
+import unicodedata
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date
 from pathlib import Path, PurePosixPath
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import claims  # noqa: E402
+from claims import latest_date  # noqa: E402,F401  (re-exported)
+
 ROOT = Path(__file__).resolve().parents[1]
-RESULTS_DIR = "benchmarks/results"
 
 SPEED = "speed"
 COMPETITIVE = "competitive"
@@ -68,14 +78,20 @@ _NOUN = (r"(?:tools?|toolkits?|frameworks?|librar(?:y|ies)|providers?|generators
          r"|platforms?|products?|packages?|solutions?)")
 _UNITS = r"(?:µs|us|ms|milliseconds?|s|secs?|seconds?)"
 _TIME_UNITS = r"(?:µs|us|ms|milliseconds?|s|secs?|seconds?|min|mins|minutes?|h|hrs?|hours?)"
+_RANGE = r"(?:\s*(?:[-–]|to)\s*\d+(?:\.\d+)?)?"  # "2.9 to 8.0", "2-3"
+_SERIES = (  # "2.9", "2.9 to 8.0", "4.1 to 8.1 and 4.8 to 5.7", "2, 3 or 4"
+    rf"\d+(?:\.\d+)?{_RANGE}(?:(?:\s*,\s*|(?:\s*,)?\s+(?:and|or)\s+)\d+(?:\.\d+)?{_RANGE})*"
+)
 
 _SPEED_RULES = [re.compile(pattern, re.IGNORECASE) for pattern in (
     r"(?<![\w.])\d+(?:\.\d+)?\s*(?:[-–]\s*\d+(?:\.\d+)?\s*)?[x×]\s*"
     r"(?:faster|quicker|slower|speed-?ups?)\b",
-    r"\b\d+(?:\.\d+)?\s+times\s+(?:faster|quicker|slower)\b",
+    # A range, or a series of them ("4.1 to 8.1 and 4.8 to 5.7 times as long"), is
+    # part of the claim, so every one of its numbers must be bound.
+    rf"\b{_SERIES}\s+times\s+(?:faster|quicker|slower)\b",
     # A measured ratio: "took 2.9 to 8.0 times as long as Rust". "Repeat 200 times"
     # and "appears 5 times in a row" are counts, not timings.
-    r"\b\d+(?:\.\d+)?\s+times\s+as\s+(?:long|fast|quick|slow)\b",
+    rf"\b{_SERIES}\s+times\s+as\s+(?:long|fast|quick|slow)\b",
     r"\b(?:less|more)\s+time\s+than\b",
     r"\bspeed-?ups?\s+of\s+(?:up\s+to\s+)?~?\d",
     r"\b(?:faster|quicker|slower)\s+than\b",
@@ -171,18 +187,23 @@ _SEPARATOR_LINE = re.compile(r"^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$")
 _COMPARE_HEADER = re.compile(r"\b(?:competitors?|who\s+leads)\b", re.IGNORECASE)
 _MLTK = re.compile(r"\bmltk\b", re.IGNORECASE)
 
-_RESULTS_LINK = re.compile(
-    # The absolute form: a ref of branch-name characters (no "?", "#" or "=") and no
-    # "." or ".." segments, so a query string or a dot path cannot smuggle the path
-    # in. The relative form must start a link target or a word, so
-    # "https://other.site/?x=benchmarks/results/a.json" fails.
-    r"(?:https://github\.com/Liorrr/mltk/blob/(?!\.+/)[\w.-]+(?:/(?!\.+/)[\w.-]+)*?/"
-    r"|(?:(?<=[\s(<\[\"'`])|^)(?:\.{1,2}/)*)"
-    rf"{RESULTS_DIR}/(?P<name>[\w.-]+\.json)(?![\w.-])",
-    re.IGNORECASE | re.MULTILINE,
-)
-_URL = re.compile(r"https?://[^\s)>\]]+")
-_CHECKED = re.compile(r"\(checked (\d{4}-\d{2}-\d{2})\)")
+# A claim marker, once bound, becomes one of these control characters around its
+# body, so the body travels through line cleaning and joining. They never occur
+# in Markdown or Python source text.
+_OPEN_RESULTS = "\x01"  # bound to a results entry
+_OPEN_DATED = "\x04"  # bound to a dated_source entry
+_CLOSE = "\x02"
+_SENTINELS = {_OPEN_RESULTS: claims.RESULTS, _OPEN_DATED: claims.DATED}
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_COMMENT = re.compile(r"<!--[^\n]*?-->")
+_NO_SENTINELS = {ord(char): None for char in ("\x01", "\x02", "\x04")}
+_SENTINEL_SPLIT = re.compile("([\x01\x02\x04])")
+# An inline HTML tag ("<b>", "</span>", "<br/>"): a letter right after "<", so a
+# bound such as "<1ms" or "< 2 min" is text, not a tag.
+_INLINE_TAG = re.compile(r"</?[A-Za-z][\w-]*(?:\s[^<>\n]*)?/?>")
+# An inline or reference link (or image) reads as its text: "[text](url)", "[text][ref]".
+_LINK = re.compile(r"!?\[(?P<text>[^\[\]\n]*)\](?:\([^()\n]*\)|\[[^\[\]\n]*\])")
+_PIPE_ENTITY = re.compile(r"&(?:#124|#[xX]7[cC]|vert|verbar|VerticalLine);")
 
 _LEADING_MARKUP = re.compile(r"^\s*(?:(?:#+|>+|[-*+]|\d+[.)])\s+|#+(?=\S))*")
 _SENTENCE_END = re.compile(r"(?<=[.!?:;])\s+")
@@ -268,39 +289,97 @@ def _is_verdict(cell: str) -> bool:
     return bool(_VERDICT_RE.match(text))
 
 
-def _results_linked(evidence: str, root: Path) -> bool:
-    return any(
-        (root / RESULTS_DIR / match.group("name")).is_file()
-        for match in _RESULTS_LINK.finditer(evidence)
+def _bind_markers(text: str, path: str, bound: dict[str, tuple[str, str]]) -> str:
+    """Replace each bound marker's comments with sentinels; drop unbound ones.
+
+    A file whose markers do not parse binds nothing (fail closed), and markers
+    outside the marker files (CHANGELOG, Python) are left as plain text.
+    """
+    if not claims.is_marker_file(path):
+        return text
+    markers, errors = claims.parse(text)
+    if errors:
+        return text
+    pieces, position = [], 0
+    for marker in markers:
+        kind, rendered = bound.get(marker.id, ("", None))
+        pieces.append(text[position:marker.start])
+        if rendered is not None and claims.normalize(marker.body) == rendered:
+            opener = _OPEN_RESULTS if kind == claims.RESULTS else _OPEN_DATED
+            pieces += [opener, marker.body, _CLOSE]
+        else:
+            pieces.append(marker.body)
+        position = marker.end
+    return "".join(pieces) + text[position:]
+
+
+def _visible(line: str, *, markdown: bool) -> str:
+    """The line as a reader sees it, so markup cannot split a flagged phrase.
+
+    Drops invisible format characters (zero-width space, soft hyphen, ...)
+    everywhere. In Markdown it also decodes HTML entities ("f&#8203;aster")
+    and drops inline tags ("f<b></b>aster"). Sentinels pass through untouched,
+    and a control character produced by decoding ("&#1;") is dropped, so text
+    cannot forge a bound marker.
+    """
+    pieces = []
+    for piece in _SENTINEL_SPLIT.split(line):
+        if piece in _SENTINELS or piece == _CLOSE:
+            pieces.append(piece)
+            continue
+        if markdown:
+            piece = _LINK.sub(r"\g<text>", piece)  # "f[aster](url)" reads "faster"
+            piece = _INLINE_TAG.sub("", piece)
+            # An escaped pipe is cell text, not a column break; keep it one.
+            piece = html.unescape(_PIPE_ENTITY.sub("¦", piece))
+            piece = _INLINE_TAG.sub("", piece)
+        pieces.append("".join(
+            " " if char in "\r\n\t" else char for char in piece
+            if unicodedata.category(char) not in {"Cf", "Cc"} or char in "\r\n\t"
+        ))
+    return "".join(pieces)
+
+
+def _unbind(text: str, state: str = "") -> tuple[str, list[str], str]:
+    """Strip sentinels: (plain text, kind per character, open kind at the end)."""
+    plain: list[str] = []
+    kinds: list[str] = []
+    for char in text:
+        if char in _SENTINELS:
+            state = _SENTINELS[char]
+        elif char == _CLOSE:
+            state = ""
+        else:
+            plain.append(char)
+            kinds.append(state)
+    return "".join(plain), kinds, state
+
+
+def _accepted(rule: str) -> set[str]:
+    return {claims.RESULTS, claims.DATED} if rule == SPEED else {claims.DATED}
+
+
+def _covered(rule: str, text: str, kinds: list[str], start: int, end: int) -> bool:
+    """A match passes when all its numbers lie in bound bodies, or (for a dated
+    source, whose value is quoted text) when the whole phrase does.
+
+    A results body backs numbers only: its words come from claims.toml, not
+    from the results file.
+    """
+    accepted = _accepted(rule)
+    if end > start and all(kind == claims.DATED and kind in accepted
+                           for kind in kinds[start:end]):
+        return True
+    numbers = list(_NUMBER.finditer(text, start, end))
+    return bool(numbers) and all(
+        kind in accepted for number in numbers for kind in kinds[number.start():number.end()]
     )
 
 
-def latest_date() -> date:
-    """Today's date in the earliest time zone (UTC+14).
-
-    A source checked "today" by someone east of the CI runner is not in the
-    future, so the comparison uses the furthest-ahead calendar date on Earth.
-    """
-    return (datetime.now(timezone.utc) + timedelta(hours=14)).date()
-
-
-def _dated_source(evidence: str, today: date) -> bool:
-    if not _URL.search(evidence):
-        return False
-    for match in _CHECKED.finditer(evidence):
-        try:
-            checked = date.fromisoformat(match.group(1))
-        except ValueError:
-            continue
-        if checked <= today:
-            return True
-    return False
-
-
-def _backed(rule: str, evidence: str, root: Path, today: date) -> bool:
-    if rule == SPEED:
-        return _results_linked(evidence, root)
-    return _dated_source(evidence, today)
+def _carries(rule: str, raw: str) -> bool:
+    """True when this raw text (a caption or a row) holds a bound marker for ``rule``."""
+    return any(opener in raw for opener, kind in _SENTINELS.items()
+               if kind in _accepted(rule))
 
 
 def _table_lines(lines: list[str]) -> set[int]:
@@ -362,35 +441,45 @@ def _text_matches(text: str) -> list[tuple[int, int, str]]:
     for end_match in [*_SENTENCE_END.finditer(text), None]:
         end = end_match.start() if end_match else len(text)
         sentence = text[start:end]
-        counts = [match.start() for match in _COUNT_RE.finditer(sentence)]
+        counts = [match.span() for match in _COUNT_RE.finditer(sentence)]
         for name in _NAME_RE.finditer(sentence):
             # The count has to sit next to the name ("DeepEval has ~50 metrics",
             # "All 7 DeepEval metrics"), not anywhere in a long list sentence.
-            if any(name.start() - _COUNT_BEFORE <= at <= name.end() + _COUNT_AFTER
-                   for at in counts):
-                found.append((start + name.start(), start + name.end(), COUNT))
+            near = [(at, to) for at, to in counts
+                    if name.start() - _COUNT_BEFORE <= at <= name.end() + _COUNT_AFTER]
+            if near:
+                # The match spans the name and its count, so a marker on the
+                # number ("DeepEval has <marker>~50</marker> metrics") can back it.
+                at, to = near[0]
+                found.append((start + min(name.start(), at), start + max(name.end(), to),
+                              COUNT))
                 break
         start = end_match.end() if end_match else len(text)
     return found
 
 
-def _scan_paragraph(unit: _Unit, report, root: Path, today: date) -> None:
-    pieces, starts, offset = [], [], 0
+def _scan_paragraph(unit: _Unit, report) -> None:
+    pieces, kinds, starts, offset, state = [], [], [], 0, ""
     for number, raw in unit.lines:
-        cleaned = _clean(raw)
+        if pieces:
+            kinds.append(state)  # the joining space, inside a body that wraps
+        cleaned, line_kinds, state = _unbind(_clean(raw), state)
         starts.append((offset, number))
         pieces.append(cleaned)
+        kinds += line_kinds
         offset += len(cleaned) + 1
     text = " ".join(pieces)
     offsets = [start for start, _ in starts]
     for start, end, rule in _text_matches(text):
-        if not _backed(rule, unit.raw, root, today):
+        if not _covered(rule, text, kinds, start, end):
             line = starts[bisect.bisect_right(offsets, start) - 1][1]
             report(line, rule, text[start:end])
 
 
-def _scan_table(unit: _Unit, caption: str, report, root: Path, today: date) -> None:
-    rows = [(number, raw, _cells(raw)) for number, raw in unit.lines]
+def _scan_table(unit: _Unit, caption: str, report) -> None:
+    # Cells keep their sentinels for coverage; structure checks use plain text.
+    rows = [(number, raw, [_unbind(cell)[0] for cell in _cells(raw)], _cells(raw))
+            for number, raw in unit.lines]
     header = None
     if len(rows) > 1 and rows[1][2] and all(
         _SEPARATOR_CELL.match(cell) for cell in rows[1][2]
@@ -399,22 +488,27 @@ def _scan_table(unit: _Unit, caption: str, report, root: Path, today: date) -> N
         body = rows[2:]
     else:
         body = rows
-    for number, raw, cells in rows:
-        evidence = f"{raw}\n{caption}"
-        text = " | ".join(_clean(cell) for cell in cells)
+    for number, _raw, _plain, bound_cells in rows:
+        text, kinds, _ = _unbind(" | ".join(_clean(cell) for cell in bound_cells))
         matches = _text_matches(text)
         for start, end, rule in matches:
-            if not _backed(rule, evidence, root, today):
+            if not _covered(rule, text, kinds, start, end):
                 report(number, rule, text[start:end])
         # An approximate timing ("~50ms") in a table cell is a measurement; one is
         # enough. A bare bound ("< 2 min") is a budget unless the row also estimates.
-        timings = [_plain_cell(cell) for cell in cells if _DURATION_RE.match(_plain_cell(cell))]
-        timed = any(cell.startswith(("~", "≈")) for cell in timings)
+        timings = []
+        for cell in bound_cells:
+            plain, cell_kinds, _ = _unbind(_plain_cell(cell))
+            if _DURATION_RE.match(plain):
+                timings.append((plain, cell_kinds))
+        timed = any(plain.startswith(("~", "≈")) for plain, _ in timings)
         already = any(rule == SPEED for _, _, rule in matches)
-        if timed and not already and not _backed(SPEED, evidence, root, today):
+        unbound = any(not _covered(SPEED, plain, cell_kinds, 0, len(plain))
+                      for plain, cell_kinds in timings)
+        if timed and not already and unbound:
             report(number, SPEED, text)
 
-    verdicts = any(_is_verdict(cell) for _, _, cells in body for cell in cells[1:])
+    verdicts = any(_is_verdict(cell) for _, _, cells, _ in body for cell in cells[1:])
     compared = False
     if header is not None:
         columns = header[2]
@@ -424,21 +518,22 @@ def _scan_table(unit: _Unit, caption: str, report, root: Path, today: date) -> N
         # mltk beside another column that gets Yes/No verdicts is a comparison,
         # whatever the other tool is called.
         verdicts_beside_mltk = bool(mltk_columns) and any(
-            _is_verdict(cells[i]) for _, _, cells in body for i in other_columns if i < len(cells)
+            _is_verdict(cells[i])
+            for _, _, cells, _ in body for i in other_columns if i < len(cells)
         )
         compared = any(_COMPARE_HEADER.search(cell) for cell in columns) or bool(
             named and (mltk_columns or len(named) >= 2 or verdicts)
         ) or verdicts_beside_mltk
     rows_compared = any(
         _NAME_RE.search(cells[0]) and any(_is_verdict(cell) for cell in cells[1:])
-        for _, _, cells in body
+        for _, _, cells, _ in body
     )
     if compared or rows_compared:
-        number, raw, cells = header or rows[0]
+        number, raw, cells, _ = header or rows[0]
         # Sourced by the caption (or header), or by every body row; one cited row
         # does not back the verdicts in the others.
-        backed = _backed(TABLE, f"{raw}\n{caption}", root, today) or bool(body) and all(
-            _backed(TABLE, row_raw, root, today) for _, row_raw, _ in body
+        backed = _carries(TABLE, f"{raw}\n{caption}") or bool(body) and all(
+            _carries(TABLE, row_raw) for _, row_raw, _, _ in body
         )
         if not backed:
             report(number, TABLE, " | ".join(_clean(cell) for cell in cells))
@@ -453,10 +548,28 @@ def _unreleased_only(lines: list[str]) -> list[str]:
     return kept
 
 
-def scan_text(text: str, path: str, root: Path, *, today: date | None = None) -> list[Finding]:
-    """Return the unbacked claims in one file's text; ``path`` is its repo path."""
-    today = today or latest_date()
-    lines = text.splitlines()
+def scan_text(
+    text: str, path: str, root: Path, *, today: date | None = None,
+    bound: dict[str, tuple[str, str]] | None = None,
+) -> list[Finding]:
+    """Return the unbacked claims in one file's text; ``path`` is its repo path.
+
+    ``bound`` maps claim ids to (kind, rendered text), as from claims.bound();
+    by default it is read from ``root``'s claims.toml for ``today``.
+    """
+    if bound is None:
+        bound = claims.bound(root, today)
+    # A one-line HTML comment is invisible, so it must not split a phrase:
+    # "8.0<!-- x --> times as long" reads "8.0 times as long". Comments that span
+    # lines stay in the text (an unclosed "<!--" must not hide the prose after it).
+    lines = [
+        _visible(line, markdown=path.endswith(".md"))
+        # Raw sentinel characters in the source are dropped first, so only a
+        # bound marker can ever produce one.
+        for line in _COMMENT.sub(
+            "", _bind_markers(text.translate(_NO_SENTINELS), path, bound)
+        ).splitlines()
+    ]
     if path == "CHANGELOG.md":
         lines = _unreleased_only(lines)
     findings: list[Finding] = []
@@ -474,34 +587,41 @@ def scan_text(text: str, path: str, root: Path, *, today: date | None = None) ->
             caption = ""
             if following and not following.table and following.first <= unit.last + 2:
                 caption = following.raw
-            _scan_table(unit, caption, report, root, today)
+            _scan_table(unit, caption, report)
         else:
-            _scan_paragraph(unit, report, root, today)
+            _scan_paragraph(unit, report)
     return sorted(findings)
 
 
-def scan_file(root: Path, path: str, *, today: date | None = None) -> list[Finding]:
+def scan_file(
+    root: Path, path: str, *, today: date | None = None,
+    bound: dict[str, tuple[str, str]] | None = None,
+) -> list[Finding]:
     text = (root / path).read_text(encoding="utf-8")
-    return scan_text(text, PurePosixPath(Path(path).as_posix()).as_posix(), root, today=today)
+    return scan_text(text, PurePosixPath(Path(path).as_posix()).as_posix(), root,
+                     today=today, bound=bound)
 
 
 def scan_repo(root: Path, *, today: date | None = None) -> list[Finding]:
+    bound = claims.bound(root, today)
     return [
         finding
         for path in files_in_scope(root)
-        for finding in scan_file(root, path, today=today)
+        for finding in scan_file(root, path, bound=bound)
     ]
 
 
 HINT = """\
 How to pass:
-  speed             link a recorded run: https://github.com/Liorrr/mltk/blob/master/\
-benchmarks/results/<file>.json
-                    (the file must exist), or describe the mechanism without a number.
-  competitive,
-  comparison-table,
-  competitor-count  cite a source as [title](url) (checked YYYY-MM-DD) in the same
-                    paragraph, row or table caption, or state what mltk does instead.
+  Put the number between <!-- claim:<id> --> and <!-- /claim --> and add the
+  entry to claims.toml (kind "results" for a recorded run in benchmarks/results/,
+  kind "dated_source" for another project's documentation), then run
+  python scripts/bump.py refresh. Speed claims take either kind; competitive,
+  comparison-table and competitor-count claims need a dated_source. A link or a
+  "(checked YYYY-MM-DD)" note alone does not count.
+  Markers work in README.md, charts/mltk/README.md and docs/ only. In
+  CHANGELOG.md and Python files, describe the mechanism without the number.
+  See "Claims and Sources" in CONTRIBUTING.md.
 There is no exemption list; fix a false positive by narrowing the rule with a mirror test."""
 
 
@@ -523,7 +643,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"check_claims: cannot list the tracked files under {root} ({error}). "
               "Run it in a git checkout, or pass the files to check.")
         return 2
-    findings = [finding for path in paths for finding in scan_file(root, path)]
+    try:
+        claims.load(root)
+    except claims.ClaimsError as error:
+        # Every marker then binds nothing; say why before the findings it causes.
+        print("check_claims: claims.toml is invalid, so no claim marker counts:")
+        for message in error.errors:
+            print(f"  {message}")
+    bound = claims.bound(root)
+    findings = [finding for path in paths for finding in scan_file(root, path, bound=bound)]
     for finding in findings:
         print(finding)
     if findings:

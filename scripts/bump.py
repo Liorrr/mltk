@@ -1,8 +1,10 @@
 """mltk version bump and doc-count refresh tool.
 
 Subcommands:
-  refresh              Recompute counts, rewrite stale docs in-place, git-add changes.
-  verify               Check for drift, exit non-zero if found (no writes). Used by CI.
+  refresh              Recompute counts, re-render claim markers (claims.toml),
+                       rewrite stale docs in-place, git-add changes.
+  verify               Check counts and claim markers for drift, exit non-zero if
+                       found (no writes). Used by CI.
   release <version>    Bump version + roll CHANGELOG + run refresh.
   release --dry-run <version>   Preview diff without writing.
   notes <version> [--out FILE]  Print the version's CHANGELOG section as
@@ -36,6 +38,7 @@ INIT_PY = SRC_ROOT / "__init__.py"
 CHANGELOG = REPO_ROOT / "CHANGELOG.md"
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
+import claims  # noqa: E402
 from generate_skill_index import (  # noqa: E402
     collect_assertions,
     collect_cli_commands,
@@ -124,7 +127,27 @@ class LiveCounts:
     version: str
 
 
+class CollectionCountError(RuntimeError):
+    """pytest did not report a clean collected-test count."""
+
+
+_COLLECT_TIMEOUT = 300
+# Anywhere in the output, not only on the count line: "ERROR tests/x.py",
+# "Interrupted: 1 error during collection". Test ids ("tests/...::test_error")
+# never start a line with "ERROR " or contain "during collection".
+_COLLECTION_ERROR = re.compile(
+    r"^ERROR\b|\b(?i:errors?\s+during\s+collection)\b", re.MULTILINE
+)
+_COUNT_LINE = re.compile(r"(\d[\d,]*)\s+(?:tests?\s+collected|selected)")
+
+
 def get_test_count() -> int:
+    """The number of tests pytest collects; raises CollectionCountError.
+
+    Fails closed: a collection error, a timeout or output without a count line
+    raises instead of guessing, because refresh would write the guess into
+    every count target.
+    """
     # Collect against THIS checkout's src/. Without it, a git worktree imports
     # the editable install's tree (another checkout), so test modules for code
     # that exists only here fail to import and the count silently drops.
@@ -140,23 +163,32 @@ def get_test_count() -> int:
             text=True,
             cwd=str(REPO_ROOT),
             env=env,
-            timeout=120,
+            timeout=_COLLECT_TIMEOUT,
         )
-        output = (result.stdout + result.stderr).strip()
-        for line in reversed(output.splitlines()):
-            m = re.search(r"(\d[\d,]*)\s+(?:tests?\s+collected|selected)", line)
-            if m:
-                return int(m.group(1).replace(",", ""))
-    except Exception:  # noqa: BLE001
-        pass
-    # Fallback: count def test_ lines
-    count = 0
-    for path in (REPO_ROOT / "tests").rglob("*.py"):
-        try:
-            count += len(re.findall(r"^def test_", path.read_text(encoding="utf-8"), re.MULTILINE))
-        except OSError:
-            pass
-    return count
+    except subprocess.TimeoutExpired as exc:
+        raise CollectionCountError(
+            f"pytest --collect-only did not finish within {_COLLECT_TIMEOUT}s"
+        ) from exc
+    except OSError as exc:
+        raise CollectionCountError(f"could not run pytest: {exc}") from exc
+    output = ((result.stdout or "") + (result.stderr or "")).strip()
+    tail = "\n".join(output.splitlines()[-5:]) or "(no output)"
+    if _COLLECTION_ERROR.search(output):
+        raise CollectionCountError(
+            f"pytest reported collection errors; the count would be partial:\n{tail}"
+        )
+    for line in reversed(output.splitlines()):
+        m = _COUNT_LINE.search(line)
+        if m:
+            if re.search(r"\berrors?\b", line, re.IGNORECASE):
+                raise CollectionCountError(
+                    f"pytest reported collection errors; the count would be partial:\n{tail}"
+                )
+            return int(m.group(1).replace(",", ""))
+    raise CollectionCountError(
+        "pytest printed no collected-test count (is pytest installed for "
+        f"{sys.executable}? install the dev extras):\n{tail}"
+    )
 
 
 def get_current_version() -> str:
@@ -284,6 +316,28 @@ def _replace_counts_in_text(
     text = cli_honest_re.sub(_replace_cli_honest, text)
 
     return text
+
+
+_BACKLOG_CURRENT_RE = re.compile(r"^## DONE \(S0-S\d+:.*$", re.MULTILINE)
+
+
+def _replace_counts_in_target(
+    rel: str, text: str, counts: LiveCounts, *, skip_tests: bool = False
+) -> str:
+    """Apply count replacements to one COUNT_TARGETS file.
+
+    BACKLOG.md is mostly history: done items and older DONE buckets record the
+    counts they shipped with ("all 8 scanners wired", "24 CLI commands total").
+    Only its current-state line, the topmost ``## DONE (S0-SNN: ...)`` header,
+    tracks live counts.
+    """
+    if rel != "BACKLOG.md":
+        return _replace_counts_in_text(text, counts, skip_tests=skip_tests)
+    m = _BACKLOG_CURRENT_RE.search(text)
+    if not m:
+        return text
+    line = _replace_counts_in_text(m.group(0), counts, skip_tests=skip_tests)
+    return text[:m.start()] + line + text[m.end():]
 
 
 def _replace_version_in_text(
@@ -522,7 +576,13 @@ def _git_add(files: list[Path]) -> None:
 
 
 def cmd_refresh(dry_run: bool = False, counts: LiveCounts | None = None) -> list[Path]:
-    """Rewrite stale count docs. Returns list of modified file paths."""
+    """Rewrite stale count docs and claim markers. Returns the modified paths.
+
+    Raises ClaimsError or CollectionCountError before writing anything.
+    """
+    # Validate the claim markers first, so a broken one stops the refresh
+    # before any count target is written.
+    claims.refresh(REPO_ROOT, dry_run=True)
     if counts is None:
         counts = get_live_counts()
     modified: list[Path] = []
@@ -532,16 +592,20 @@ def cmd_refresh(dry_run: bool = False, counts: LiveCounts | None = None) -> list
         if not path.exists():
             continue
         original = path.read_text(encoding="utf-8")
-        updated = _replace_counts_in_text(original, counts)
+        updated = _replace_counts_in_target(rel, original, counts)
         if updated != original:
             modified.append(path)
             if not dry_run:
                 path.write_text(updated, encoding="utf-8")
 
+    # Claim markers (claims.toml); raises ClaimsError and then writes nothing.
+    for path in claims.refresh(REPO_ROOT, dry_run=dry_run):
+        if path not in modified:
+            modified.append(path)
     return modified
 
 
-def cmd_verify(*, skip_tests: bool = False) -> int:
+def cmd_verify(*, skip_tests: bool = False, today: date | None = None) -> int:
     counts = get_live_counts(skip_tests=skip_tests)
     drift: list[tuple[str, str, str]] = []
 
@@ -550,17 +614,22 @@ def cmd_verify(*, skip_tests: bool = False) -> int:
         if not path.exists():
             continue
         original = path.read_text(encoding="utf-8")
-        updated = _replace_counts_in_text(original, counts, skip_tests=skip_tests)
+        updated = _replace_counts_in_target(rel, original, counts, skip_tests=skip_tests)
         if updated != original:
             diff = _unified_diff(path, original, updated)
             drift.append((rel, "", diff))
 
-    if drift:
+    claim_errors, claim_warnings = claims.verify(REPO_ROOT, today=today)
+    for warning in claim_warnings:
+        _print_utf8(f"WARNING: {warning}")
+    if drift or claim_errors:
         for rel, _, diff in drift:
             _print_utf8(f"DRIFT: {rel}")
             _print_utf8(diff)
+        for error in claim_errors:
+            _print_utf8(f"CLAIM: {error}")
         return 1
-    print("OK — all counts current.")
+    print("OK — all counts and claims current.")
     return 0
 
 
@@ -634,7 +703,7 @@ def cmd_release(new_ver: str, dry_run: bool) -> int:
         if not path.exists():
             continue
         original = _read(path)
-        updated = _replace_counts_in_text(original, counts)
+        updated = _replace_counts_in_target(rel, original, counts)
         if rel in prose_ver_set:
             updated = _replace_prose_version_in_text(updated, old_ver, new_ver)
         if updated != original:
@@ -721,7 +790,19 @@ def main() -> None:
     notes_p.add_argument("--out", type=Path, help="Write the notes to this file.")
 
     args = parser.parse_args()
+    try:
+        _run(args)
+    except CollectionCountError as exc:
+        _print_utf8(f"error: cannot count the tests: {exc}")
+        sys.exit(1)
+    except claims.ClaimsError as exc:
+        for error in exc.errors:
+            _print_utf8(f"CLAIM: {error}")
+        _print_utf8("error: claim markers not refreshed; nothing was written for them.")
+        sys.exit(1)
 
+
+def _run(args: argparse.Namespace) -> None:
     if args.cmd == "refresh":
         modified = cmd_refresh()
         if modified:

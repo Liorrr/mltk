@@ -462,3 +462,184 @@ class TestHomebrewCommand:
         assert bump.cmd_homebrew("0.17.0", tap=tap) == 0
         result = formula.read_bytes()
         assert result == expected
+
+
+class TestTestCountFailsClosed:
+    """get_test_count raises instead of guessing a number refresh would write."""
+
+    @staticmethod
+    def _collect(monkeypatch: object, stdout: str = "", stderr: str = "",
+                 returncode: int = 1) -> None:
+        def fake_run(args, **kwargs):
+            return bump.subprocess.CompletedProcess(args, returncode, stdout=stdout,
+                                                    stderr=stderr)
+        monkeypatch.setattr(bump.subprocess, "run", fake_run)
+
+    def test_clean_collection_returns_the_count(self, monkeypatch: object) -> None:
+        # syrupy makes --collect-only exit 1 although collection succeeded.
+        self._collect(monkeypatch, "a.py::test_a\n\n7037 tests collected in 43.48s\n")
+        assert bump.get_test_count() == 7037
+
+    def test_collection_error_raises(self, monkeypatch: object) -> None:
+        output = ("ERROR tests/test_x.py\n!!! Interrupted: 1 error during collection !!!\n"
+                  "1 test collected, 1 error in 0.44s\n")
+        self._collect(monkeypatch, output)
+        with pytest.raises(bump.CollectionCountError, match="collection errors"):
+            bump.get_test_count()
+
+    @pytest.mark.parametrize("output", [
+        "ERROR tests/test_x.py\n100 tests collected in 1s\n",
+        "!!! Interrupted: 1 error during collection !!!\n100 tests collected in 1s\n",
+        "!!! Interrupted: 2 errors during collection !!!\n100 tests collected in 1s\n",
+    ])
+    def test_collection_error_on_another_line_raises(self, output: str,
+                                                     monkeypatch: object) -> None:
+        self._collect(monkeypatch, output)
+        with pytest.raises(bump.CollectionCountError, match="collection errors"):
+            bump.get_test_count()
+
+    def test_test_ids_that_mention_errors_are_not_collection_errors(
+        self, monkeypatch: object
+    ) -> None:
+        """Mirror: node ids such as ``test_collection_error_raises`` are just names."""
+        self._collect(monkeypatch, "tests/test_a.py::test_collection_error_raises\n"
+                                   "tests/test_a.py::test_error_during_parse\n"
+                                   "2 tests collected in 0.1s\n")
+        assert bump.get_test_count() == 2
+
+    def test_no_count_line_raises(self, monkeypatch: object) -> None:
+        self._collect(monkeypatch, stderr="No module named pytest\n")
+        with pytest.raises(bump.CollectionCountError, match="no collected-test count"):
+            bump.get_test_count()
+
+    def test_timeout_raises(self, monkeypatch: object) -> None:
+        def slow(args, **kwargs):
+            raise bump.subprocess.TimeoutExpired(args, kwargs["timeout"])
+        monkeypatch.setattr(bump.subprocess, "run", slow)
+        with pytest.raises(bump.CollectionCountError, match="did not finish"):
+            bump.get_test_count()
+
+    def test_def_test_lines_are_never_counted(self, tmp_path: Path,
+                                              monkeypatch: object) -> None:
+        """The old fallback counted `def test_` lines; nothing may fall back to it."""
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "test_a.py").write_text("def test_a(): pass\n", encoding="utf-8")
+        monkeypatch.setattr(bump, "REPO_ROOT", tmp_path)
+        self._collect(monkeypatch, "")
+        with pytest.raises(bump.CollectionCountError):
+            bump.get_test_count()
+
+    @pytest.mark.parametrize("command", ["refresh", "verify"])
+    def test_refresh_and_verify_exit_nonzero(self, command: str, monkeypatch: object,
+                                             capsys: object) -> None:
+        def broken(**_kw):
+            raise bump.CollectionCountError("pytest reported collection errors")
+        monkeypatch.setattr(bump, "get_live_counts", broken)
+        monkeypatch.setattr(sys, "argv", ["bump.py", command])
+        with pytest.raises(SystemExit) as raised:
+            bump.main()
+        assert raised.value.code == 1
+        assert "cannot count the tests" in capsys.readouterr().out
+
+
+class TestBacklogHistoryKeepsItsCounts:
+    BACKLOG = (
+        "# Backlog\n\n"
+        "## DONE (S0-S106: 224 assertions, 3388+ tests, 40 Rust tests) — v0.18.0\n\n"
+        "- [x] S5: Inference (latency, throughput, contract), 5 CLI commands\n"
+        "- [x] S66: mltk scan JSON export, all 7 scanners wired\n\n"
+        "## DONE (S0-S92: 230 assertions, 4247+ tests, 38 Rust tests) — v0.12.4\n"
+    )
+
+    def _run(self, tmp_path: Path, monkeypatch: object) -> str:
+        (tmp_path / "BACKLOG.md").write_text(self.BACKLOG, encoding="utf-8")
+        monkeypatch.setattr(bump, "COUNT_TARGETS", ["BACKLOG.md"])
+        monkeypatch.setattr(bump, "REPO_ROOT", tmp_path)
+        cmd_refresh(counts=_make_counts(assertions=245, tests=7037, scanners=8))
+        return (tmp_path / "BACKLOG.md").read_text(encoding="utf-8")
+
+    def test_current_header_updates(self, tmp_path: Path, monkeypatch: object) -> None:
+        text = self._run(tmp_path, monkeypatch)
+        assert "## DONE (S0-S106: 245 assertions, 7037+ tests, 40 Rust tests) — v0.18.0" in text
+
+    def test_historical_lines_stay(self, tmp_path: Path, monkeypatch: object) -> None:
+        text = self._run(tmp_path, monkeypatch)
+        assert "5 CLI commands\n" in text
+        assert "all 7 scanners wired" in text
+        assert "## DONE (S0-S92: 230 assertions, 4247+ tests, 38 Rust tests) — v0.12.4" in text
+
+    def test_other_targets_still_update_everywhere(self, tmp_path: Path,
+                                                   monkeypatch: object) -> None:
+        """Mirror: the BACKLOG restriction does not narrow the other count targets."""
+        (tmp_path / "doc.md").write_text(self.BACKLOG, encoding="utf-8")
+        monkeypatch.setattr(bump, "COUNT_TARGETS", ["doc.md"])
+        monkeypatch.setattr(bump, "REPO_ROOT", tmp_path)
+        cmd_refresh(counts=_make_counts(assertions=245, tests=7037, scanners=8))
+        text = (tmp_path / "doc.md").read_text(encoding="utf-8")
+        assert "230 assertions" not in text
+        assert "all 8 scanners wired" in text
+
+    def test_verify_ignores_historical_counts(self, tmp_path: Path,
+                                              monkeypatch: object) -> None:
+        current = self.BACKLOG.replace("224 assertions, 3388+ tests",
+                                       "245 assertions, 7037+ tests")
+        (tmp_path / "BACKLOG.md").write_text(current, encoding="utf-8")
+        monkeypatch.setattr(bump, "COUNT_TARGETS", ["BACKLOG.md"])
+        monkeypatch.setattr(bump, "REPO_ROOT", tmp_path)
+        counts = _make_counts(assertions=245, tests=7037, scanners=8)
+        monkeypatch.setattr(bump, "get_live_counts", lambda **_kw: counts)
+        assert cmd_verify() == 0
+
+
+class TestClaimMarkersInRefreshAndVerify:
+    REGISTRY = (
+        '[results]\nrun = "benchmarks/results/run.json"\n\n'
+        '[claim.v]\nkind = "results"\nresults = "run"\npath = "mltk.version"\n'
+    )
+
+    def _repo(self, tmp_path: Path, monkeypatch: object, body: str) -> Path:
+        results = tmp_path / "benchmarks" / "results"
+        results.mkdir(parents=True)
+        (results / "run.json").write_text('{"mltk": {"version": "0.18.0"}}', encoding="utf-8")
+        (tmp_path / "claims.toml").write_text(self.REGISTRY, encoding="utf-8")
+        (tmp_path / "docs").mkdir()
+        doc = tmp_path / "docs" / "a.md"
+        doc.write_text(f"Run of <!-- claim:v -->{body}<!-- /claim -->.\n", encoding="utf-8")
+        monkeypatch.setattr(bump, "COUNT_TARGETS", [])
+        monkeypatch.setattr(bump, "REPO_ROOT", tmp_path)
+        monkeypatch.setattr(bump, "get_live_counts", lambda **_kw: _make_counts())
+        return doc
+
+    def test_refresh_rewrites_marker_bodies(self, tmp_path: Path, monkeypatch: object) -> None:
+        doc = self._repo(tmp_path, monkeypatch, "0.17.0")
+        assert cmd_refresh(counts=_make_counts()) == [doc]
+        assert "<!-- claim:v -->0.18.0<!-- /claim -->" in doc.read_text(encoding="utf-8")
+        assert cmd_verify() == 0
+
+    def test_verify_fails_on_marker_drift(self, tmp_path: Path, monkeypatch: object,
+                                          capsys: object) -> None:
+        self._repo(tmp_path, monkeypatch, "0.17.0")
+        assert cmd_verify() == 1
+        assert "CLAIM: docs/a.md:1: claim 'v' reads '0.17.0'" in capsys.readouterr().out
+
+    def test_broken_marker_stops_refresh_before_count_writes(self, tmp_path: Path,
+                                                             monkeypatch: object) -> None:
+        doc = self._repo(tmp_path, monkeypatch, "0.17.0")
+        doc.write_text("Run of <!-- claim:missing -->x<!-- /claim -->.\n", encoding="utf-8")
+        stale = tmp_path / "counts.md"
+        stale.write_text("We have 224 assertions.\n", encoding="utf-8")
+        monkeypatch.setattr(bump, "COUNT_TARGETS", ["counts.md"])
+        with pytest.raises(bump.claims.ClaimsError):
+            cmd_refresh(counts=_make_counts())
+        assert stale.read_text(encoding="utf-8") == "We have 224 assertions.\n"
+
+    def test_refresh_exits_nonzero_on_a_broken_marker(self, tmp_path: Path,
+                                                      monkeypatch: object,
+                                                      capsys: object) -> None:
+        doc = self._repo(tmp_path, monkeypatch, "0.17.0")
+        doc.write_text("Run of <!-- claim:missing -->x<!-- /claim -->.\n", encoding="utf-8")
+        monkeypatch.setattr(sys, "argv", ["bump.py", "refresh"])
+        with pytest.raises(SystemExit) as raised:
+            bump.main()
+        assert raised.value.code == 1
+        assert "unknown claim id 'missing'" in capsys.readouterr().out

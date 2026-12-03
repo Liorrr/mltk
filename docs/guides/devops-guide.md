@@ -1859,7 +1859,7 @@ SyntaxError: future feature annotations is not defined
 [WARN] Rust extension not available — using pure-Python fallback
 ```
 
-This is not an error. mltk includes optional Rust-accelerated functions (KS test, PSI, cosine similarity, PII scanning). If the Rust extension is not available, pure-Python fallbacks are used automatically. In a [recorded run](https://github.com/Liorrr/mltk/blob/master/benchmarks/results/2026-12-01-0.18.0-linux-x86_64.json) of the 0.18.0 wheel (2026-12-01, a GitHub-hosted Linux x86_64 runner), the fallback took 1.6 to 8.0 times as long as Rust (median) for the drift and similarity statistics, and 0.6 to 5.2 times as long for the PII scan (it took less time than Rust only on 10,000 characters with six patterns). Performance-critical deployments should ensure the binary wheel is installed:
+This is not an error. mltk includes optional Rust-accelerated functions (KS test, PSI, cosine similarity, PII scanning). If the Rust extension is not available, pure-Python fallbacks are used automatically. In a <!-- claim:bench-run-link -->[recorded run](https://github.com/Liorrr/mltk/blob/master/benchmarks/results/2026-12-01-0.18.0-linux-x86_64.json)<!-- /claim --> of the <!-- claim:bench-version -->0.18.0<!-- /claim --> wheel (<!-- claim:bench-date -->2026-12-01<!-- /claim -->, a GitHub-hosted Linux x86_64 runner), the fallback took <!-- claim:drift-fallback-all -->1.6 to 8.1<!-- /claim --> times as long as Rust (median) for the drift and similarity statistics, and <!-- claim:pii-fallback -->0.6 to 5.3<!-- /claim --> times as long for the PII scan. Performance-critical deployments should ensure the binary wheel is installed:
 
 ```bash
 pip install mlspec  # binary wheel includes Rust extension on supported platforms
